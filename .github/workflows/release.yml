@@ -29,11 +29,21 @@ jobs:
         with:
           node-version: 22
 
+      - name: Let tshark read capture files (Ubuntu 24.04+ AppArmor confines it)
+        run: |
+          sudo apt-get install -y -q apparmor-utils || true
+          for p in tshark dumpcap; do
+            sudo aa-complain "/usr/bin/$p" 2>/dev/null \
+              || sudo aa-complain "/usr/sbin/$p" 2>/dev/null || true
+          done
+
       - name: Tools
         run: |
           npm install -g rea-agents@7.1.0
           pipx install graphifyy
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # pipx's bin dir varies by runner (GitHub presets PIPX_BIN_DIR=/opt/pipx_bin).
+          pipx_bin="$(pipx environment --value PIPX_BIN_DIR 2>/dev/null || echo "$HOME/.local/bin")"
+          { echo "$pipx_bin"; echo "$HOME/.local/bin"; echo "/opt/pipx_bin"; } >> "$GITHUB_PATH"
 
       - name: Tests
         run: python3 -m pytest tests -q
