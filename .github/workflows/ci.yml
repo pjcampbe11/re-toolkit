@@ -47,12 +47,16 @@ jobs:
         run: |
           npm install -g rea-agents@7.1.0
           pipx install graphifyy
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # pipx's bin dir varies by runner (GitHub presets PIPX_BIN_DIR=/opt/pipx_bin);
+          # put every candidate on PATH and resolve graphify by name.
+          pipx_bin="$(pipx environment --value PIPX_BIN_DIR 2>/dev/null || echo "$HOME/.local/bin")"
+          { echo "$pipx_bin"; echo "$HOME/.local/bin"; echo "/opt/pipx_bin"; } >> "$GITHUB_PATH"
+          export PATH="$pipx_bin:$HOME/.local/bin:/opt/pipx_bin:$PATH"
           # Browser test of the dashboard uses the runner's Chrome; skips cleanly if absent.
           python3 -m pip install --user --break-system-packages playwright \
             || echo "playwright unavailable: the dashboard browser test will skip"
           rea --version
-          "$HOME/.local/bin/graphify" --version
+          graphify --version
 
       - name: Doctor (analysis checks)
         run: bash scripts/doctor.sh --analysis
@@ -73,7 +77,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark yara 7zip squashfs-tools             rpm2cpio zstd util-linux gdb binutils python3-pytest pipx
       - name: RE workbench (Ghidra, capa, FLOSS, ghidriff, Volatility, symbols)
         run: |
-          sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff
+          sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff,symbols
           echo "/usr/local/bin" >> "$GITHUB_PATH"
       - name: RE + patch-diff + memory + MITRE tests
         run: |
@@ -136,7 +140,10 @@ jobs:
           sleep 3
           sudo pkill -INT -f 'ecapture tls' ; sleep 3
           tail -20 "$W/ecap.log"
-          sudo chmod a+r "$W/capture.pcapng"
+          # ecapture wrote the pcapng as root; hand ownership to the runner so tshark
+          # (which drops privileges) can read it.
+          sudo chown "$(id -u):$(id -g)" "$W/capture.pcapng"
+          chmod u+r "$W/capture.pcapng"
           python3 scripts/requests_from_pcap.py "$W/capture.pcapng" --summary
           python3 scripts/requests_from_pcap.py "$W/capture.pcapng" > "$W/requests.jsonl"
           python3 - "$W/requests.jsonl" <<'PY'
@@ -164,6 +171,13 @@ jobs:
       - name: Ollama with a small model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
+          # The installer may not leave a server running on a headless runner; start one
+          # and wait for its API before pulling.
+          (ollama serve > /tmp/ollama.log 2>&1 &)
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:11434/api/tags >/dev/null && break
+            sleep 1
+          done
           ollama pull qwen2.5:0.5b
 
       - name: trace.sh --llm against the real local model
