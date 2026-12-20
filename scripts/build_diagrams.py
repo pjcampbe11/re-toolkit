@@ -295,10 +295,156 @@ def diagram_attribution():
     s.save("attribution.svg")
 
 
+# =========================================================================================
+# 4. Start here: which step answers which question
+# =========================================================================================
+def diagram_which_tool():
+    """A lookup map for readers who don't reverse engineer every day: find your question
+    on the left, run the command in the middle, get the answer on the right."""
+    rows = [
+        # (question, command, what you get back)
+        ("What did the app send, and where to?", "capture.sh  then  trace.sh", "every request, its fields and host"),
+        ("Which code built that request?", "trace.sh  (match_source.py)", "file:line, or binary@0xOFFSET"),
+        ("Who really sent it, right now?", "tls_stacks.sh  /  Frida", "live call stack, caller + function"),
+        ("What does that function do?", "rea decompile  (Ghidra)", "decompiled code and its callers"),
+        ("Can't hook the TLS library?", "memory.sh scan / dump / vol", "the plaintext, found in memory"),
+        ("What did a security patch fix?", "patchdiff.sh", "ranked fix sites + a YARA signature"),
+        ("Where else does this code exist?", "yara_from_requests.py", "a hunt rule for other builds/hosts"),
+        ("How do I hand it to the SOC?", "mitre_map.py  export_maltego.py", "ATT&CK/ATLAS layer, Maltego graph"),
+    ]
+    top, rh = 128, 54
+    h = top + len(rows) * rh + 96
+    s = SVG(1240, h, "Start here: which RE Toolkit step answers which question")
+    s.text(24, 38, "Start here: which step answers your question", size=21, weight="bold")
+    s.text(24, 62, "Find your question on the left, run the command in the middle, get the answer on the right. "
+                   "The first four rows are the core loop.", size=13, fill=MUTED)
+    for x, label in ((40, "You want to know"), (470, "Run"), (874, "You get")):
+        s.text(x, 108, label, size=14, weight="bold", fill=ACCENT)
+
+    # Band behind the core loop (rows 0-3) vs. the branches (rows 4-7).
+    s.rect(24, top - 8, 1192, 4 * rh + 4, fill="#f5f9ff", stroke="#d9e2ec", rx=10)
+    s.rect(24, top - 8 + 4 * rh + 12, 1192, 4 * rh + 4, fill="#fbfcfd", stroke="#d9e2ec", rx=10, dash="5 4")
+    for i, (q, cmd, out) in enumerate(rows):
+        y = top + i * rh + (12 if i >= 4 else 0)
+        s.box(40, y, 390, 42, q, fill=APP, title_size=13, pad=11)
+        arrow_r(s, 430, 470, y + 21)
+        s.box(470, y, 364, 42, "", [cmd], fill=TOOL, mono_lines=(0,), line_size=12.5, pad=12)
+        arrow_r(s, 834, 874, y + 21)
+        s.box(874, y, 326, 42, out, fill="#e8f5e9", stroke=GOOD, title_size=13, pad=11)
+    foot = top + 8 * rh + 24
+    s.text(40, foot + 18, "Core loop (top): capture, trace, prove, decompile. Branches (dashed): take one only "
+                          "when the job calls for it.", size=12.5, fill=MUTED)
+    s.text(40, foot + 40, "Every command has --help, and the dashboard runs the common combinations as "
+                          "one-click playbooks.", size=12.5, fill=MUTED)
+    s.save("which-tool.svg")
+
+
+# =========================================================================================
+# 5. From a live call stack to the function: why it's a file offset, not an address
+# =========================================================================================
+def diagram_stack_to_function():
+    s = SVG(1240, 600, "From a live call stack to the function that sent the request")
+    s.text(24, 38, "From a live call stack to the function that sent it", size=21, weight="bold")
+    s.text(24, 62, "tls_stacks.sh stops the app at each TLS write and records who called it. Each caller "
+                   "becomes a file offset you can open in any decompiler.", size=13, fill=MUTED)
+
+    # 1. the stack at the moment of SSL_write
+    s.text(40, 104, "1  The stack at SSL_write", size=15, weight="bold")
+    frames = [("SSL_write", "libssl.so.3", HOOK), ("http_send", "libnet.so", ACCENT),
+              ("send_telemetry", "libnet.so", ACCENT), ("main", "app", LINE)]
+    for i, (fn, lib, col) in enumerate(frames):
+        y = 118 + i * 62
+        s.box(40, y, 330, 50, fn, [lib], fill=BOX if i else "#fdecea", stroke=col, title_size=13,
+              line_size=11, pad=10)
+        if i:
+            s.line(205, y, 205, y - 10, color=LINE, sw=1.2)
+    s.text(40, 384, "Read it bottom up: main called send_telemetry,", size=12, fill=MUTED)
+    s.text(40, 402, "which called http_send, which called SSL_write.", size=12, fill=MUTED)
+
+    # 2. address -> file offset -> function start
+    s.text(430, 104, "2  Take one frame: address to file offset", size=15, weight="bold")
+    s.box(430, 118, 380, 50, "", ["ret into send_telemetry  0x7f3a9c4020f4"], fill=TOOL, mono_lines=(0,), line_size=12.5)
+    s.box(430, 186, 380, 50, "", ["- libnet.so base  0x7f3a9c400000"], fill=TOOL, mono_lines=(0,), line_size=12.5)
+    s.box(430, 254, 380, 50, "", ["= file offset             0x20f4"], fill=CAPTURE, mono_lines=(0,), line_size=12.5)
+    arrow_d(s, 620, 304, 322)
+    s.box(430, 322, 380, 72, ".eh_frame lookup", ["the function containing 0x20f4", "starts at 0x20b8"],
+          fill=BOX, line_size=11.5)
+    s.path("M 370 267 L 398 267 L 398 143 L 428 143", color=ACCENT, sw=1.8)
+
+    # 3. decompile
+    s.text(870, 104, "3  Open it in the decompiler", size=15, weight="bold")
+    s.box(870, 118, 340, 72, "", ["rea decompile libnet.so \\", "  --file-offset=0x20b8"],
+          fill=AGENT, mono_lines=(0, 1), line_size=12.5)
+    arrow_d(s, 1040, 190, 212)
+    s.box(870, 212, 340, 112, "send_telemetry()", ["builds the JSON body:", "device_id, install_id, events",
+          "then calls http_send()"], fill="#e8f5e9", stroke=GOOD, line_size=11.5)
+    s.path("M 810 355 L 840 355 L 840 154 L 868 154", color=ACCENT, sw=1.8)
+
+    # why offsets: the ASLR explainer for non-RE readers
+    s.rect(24, 432, 1192, 146, fill="#fff8e6", stroke="#e0c97a", rx=10)
+    s.text(40, 458, "Why a file offset and not the address?", size=14, weight="bold")
+    s.text(40, 482, "ASLR loads each library at a random address every time the program starts, so 0x7f3a9c4020f4 "
+                    "is only true for this one run.", size=12.5, fill=INK)
+    s.text(40, 504, "Subtracting the library's load base gives the position inside the file on disk, which never "
+                    "changes. That's what Ghidra, IDA,", size=12.5, fill=INK)
+    s.text(40, 526, "Hopper and a teammate on another machine can all open. tls_stacks.sh does the subtraction and "
+                    "the .eh_frame lookup for you.", size=12.5, fill=INK)
+    s.text(40, 554, "Tip: a return address points just after a call instruction, so it lands inside the calling "
+                    "function. Look up the function that contains it.", size=12.5, fill=MUTED)
+    s.save("stack-to-function.svg")
+
+
+# =========================================================================================
+# 6. N-day patch diffing: from a security update to the fix and a signature
+# =========================================================================================
+def diagram_patch_diff():
+    s = SVG(1240, 560, "N-day patch diffing: from a security update to the fix and a signature")
+    s.text(24, 38, "From a security update to the fix it made", size=21, weight="bold")
+    s.text(24, 62, "Vendors rarely say what a patch changed. Diffing the old and new build shows the code that "
+                   "moved, and the fix is usually small.", size=13, fill=MUTED)
+
+    s.box(40, 100, 290, 82, "Old build (vulnerable)", ["libexpat.so.1  2.7.4-1", "apt download / any file"],
+          fill="#fdecea", stroke=HOOK, title_color=HOOK, line_size=11.5)
+    s.box(40, 210, 290, 82, "New build (patched)", ["libexpat.so.1  2.7.4-1ubuntu0.5", "the security update"],
+          fill="#e8f5e9", stroke=GOOD, title_color=GOOD, line_size=11.5)
+    s.path("M 330 141 L 362 141 L 362 196 L 392 196", color=ACCENT, sw=1.8)
+    s.path("M 330 251 L 362 251 L 362 196", color=ACCENT, sw=1.8, arrow=False)
+
+    s.box(392, 150, 270, 92, "ghidriff (Ghidra)", ["analyses both builds", "matches functions by name,",
+          "symbols and code shape"], fill=TOOL, line_size=11.5)
+    arrow_r(s, 662, 702, 196)
+    s.box(702, 120, 250, 152, "What changed", ["functions added", "functions deleted", "functions modified,",
+          "with decompiled diffs", "strings added/removed"], fill=CAPTURE, line_size=11.5)
+    arrow_r(s, 952, 990, 196)
+    s.box(990, 100, 226, 192, "Ranked: likely fix", ["patchdiff_signature.py", "scores each change:",
+          "new bounds checks,", "new error returns,", "size comparisons,", "small, focused edits"],
+          fill="#e8f5e9", stroke=GOOD, line_size=11.5, mono_lines=(0,))
+
+    arrow_d(s, 1103, 292, 330)
+    s.box(820, 330, 396, 96, "YARA: patched vs vulnerable", ["built from strings present only in the new",
+          "build; matches patched, misses vulnerable", "-> sweep hosts for unpatched copies"],
+          fill=AGENT, line_size=11.5)
+    s.box(40, 330, 740, 96, "Command", ['bash scripts/patchdiff.sh --apt libexpat1 \\',
+          '  --path "/usr/lib/x86_64-linux-gnu/libexpat.so.1*" --out diff'],
+          fill=TOOL, mono_lines=(0, 1), line_size=12.5)
+
+    s.rect(24, 450, 1192, 92, fill="#fbfcfd", stroke="#d9e2ec", rx=10)
+    s.text(40, 476, "Why this matters if you don't do RE: when a fix ships, attackers diff it too, so the window "
+                    "between patch and exploit is short.", size=12.5, fill=INK)
+    s.text(40, 498, "The diff tells you what was really broken (to judge exposure) and the signature tells you "
+                    "which hosts are still running the old build.", size=12.5, fill=INK)
+    s.text(40, 522, "Tip: start with the top-ranked function's decompiled diff. A new 'if (len > ...) return "
+                    "error' is the classic shape of a memory-safety fix.", size=12.5, fill=MUTED)
+    s.save("patch-diff.svg")
+
+
 if __name__ == "__main__":
     diagram_pipeline()
     diagram_tls_hook()
     diagram_attribution()
+    diagram_which_tool()
+    diagram_stack_to_function()
+    diagram_patch_diff()
     for w in WARNINGS:
         print("WARNING:", w)
     if "--check" in sys.argv and WARNINGS:

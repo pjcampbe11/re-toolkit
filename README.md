@@ -2,6 +2,22 @@
 
 **See what an app sends, where it goes, and the exact code that built it — then take it all the way down to the function, the patch, and the bug.**
 
+## Why use it
+
+You need to know what a piece of software really does on the network: an app you're about to roll out, a vendor agent running on your servers, a binary someone pulled off a host during an incident. The usual tools only answer half of it. A proxy breaks on certificate pinning and shows you traffic but not the code behind it. A decompiler shows you code but not which part matters. RE Toolkit joins the two. It shows you exactly what left, where it went and the code that sent it, then lets you follow that code as deep as the job needs.
+
+What it gets done for you:
+
+- **See what data leaves.** Every request that carries data, field by field, with no proxy and no CA to install, including from apps that pin their certificates.
+- **Name the responsible code.** The `file:line` in source or the function in a compiled binary, then proof from the live call stack.
+- **Turn findings into detections.** YARA and hunt rules for the same endpoints across other builds and hosts, an ATT&CK/ATLAS layer, a Maltego graph.
+- **Go deeper when it matters.** Decompile it, read it from memory, diff a security patch to find the fix, fuzz the parser you found.
+- **Work on the machine in front of you.** One command sets it up on a laptop, WSL2, a cloud VM or a container, and every step is tested in CI.
+
+How you use it: capture, run `trace.sh`, read `trace/report.md`, follow the code. The [walkthrough](docs/walkthrough.md) runs it start to finish on a real example.
+
+![Which step answers which question](docs/images/which-tool.svg)
+
 RE Toolkit started as a simple question: when an app on my own machine makes an HTTPS call, *which line of its code built that request?* Answering it well turns out to touch most of modern reverse engineering — capturing TLS without a proxy, tying bytes on the wire back to a function, reading that function in a decompiler, diffing it against a patched build, and fuzzing it. So RE Toolkit grew into a full workbench for that whole path, with every piece wired to the next and tested end to end on a real machine.
 
 RE Toolkit records an app's TLS traffic in the clear with eBPF — no CA certificate, so certificate pinning doesn't stop it — lists every request that carries data, and points each one at the `file:line` in source or the byte offset in a compiled binary that most likely built it. From there it hands off to a decompiler, catches the call stack of the live send, follows the request into memory, maps the behaviour to MITRE ATT&CK and ATLAS, diffs security patches to find n-days, and scaffolds a fuzz harness for the parser it found.
@@ -14,6 +30,7 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
 
 ## Contents
 
+- [Use cases](#use-cases)
 - [The idea](#the-idea)
 - [At a glance](#at-a-glance)
 - [How it works](#how-it-works)
@@ -37,7 +54,35 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
 - [Sources](#sources)
 - [License](#license)
 
-Deeper docs: [Field guide (command-first)](docs/field-guide.md) · [Setup](docs/setup.md) · [Reverse engineering](docs/reverse-engineering.md) · [Patch diffing](docs/patch-diffing.md) · [Memory](docs/memory.md) · [Integrations: MITRE/Maltego/Sysmon/Frida](docs/integrations.md) · [Fuzzing](docs/fuzzing.md) · [File formats](docs/file-formats.md) · [VirusTotal](docs/virustotal.md) · [Model review](docs/llm.md) · [Dashboard](docs/dashboard.md) · [Codex prompt](prompts/codex-trace.md)
+Deeper docs: [Walkthrough (start to finish)](docs/walkthrough.md) · [Field guide (command-first)](docs/field-guide.md) · [Setup](docs/setup.md) · [Reverse engineering](docs/reverse-engineering.md) · [Patch diffing](docs/patch-diffing.md) · [Memory](docs/memory.md) · [Integrations: MITRE/Maltego/Sysmon/Frida](docs/integrations.md) · [Fuzzing](docs/fuzzing.md) · [File formats](docs/file-formats.md) · [VirusTotal](docs/virustotal.md) · [Model review](docs/llm.md) · [Dashboard](docs/dashboard.md) · [Codex prompt](prompts/codex-trace.md)
+
+## Use cases
+
+Each one is a real job, the commands that do it, and what you end up with. Run them only against software and systems you own or are authorised to test.
+
+**Privacy check before you roll out an app.** Find out what personal data the app sends, to whom, and which code sends it, before it reaches your users.
+`capture.sh` while you use the app, then `trace.sh`. You get every request with its field names (`device_id`, `locale`, `email`...), the host it went to, and the `file:line` that built it, ready for a data-protection review.
+
+**Vendor or third-party software review.** A monitoring agent, an SDK or a desktop client is "phoning home". Find out what it sends and how often.
+Same capture and trace, plus `yara -r rules/yara/analytics_sdks.yar ./app` to name the analytics, attribution and crash SDKs bundled inside. You get evidence to take back to the vendor, or to block specific hosts without breaking the product.
+
+**Secrets shipped in a build.** Check whether a release carries live API keys, cloud credentials or private keys, and whether the app actually sends them.
+`yara -r rules/yara/embedded_secrets.yar ./app` finds them; the trace shows whether one goes out in a request. You get the file, the key type and the request that leaks it.
+
+**Incident response on an unknown binary.** A binary turned up on a host. What does it talk to, what can it do, and where else is it?
+In a lab VM: capture and trace it, `capa -q` for its capabilities, `tls_stacks.sh` for the code making the calls, and `memory.sh` when the traffic can't be hooked. Then `yara_from_requests.py` builds a hunt rule and `mitre_map.py` an ATT&CK layer. You get indicators, a fleet-wide sweep rule and a report the rest of the team can read.
+
+**N-day patch triage.** A vendor shipped a security update with no details. Find out what it fixed, and which of your hosts are still vulnerable.
+`patchdiff.sh --apt <package>` (or `--old`/`--new` for any two builds) diffs the binaries, ranks the changed functions by how much each looks like a fix, and writes a YARA signature that tells a patched build from an unpatched one.
+
+**Product security on your own code.** Before release, confirm your app sends only what it's supposed to, then harden the parser that handles server responses.
+Capture and trace your own build to diff intended traffic against actual traffic. Then `fuzz_harness.py` scaffolds an AFL++/libFuzzer harness for the parser the trace located, seeded from real captured messages.
+
+**AI application review.** Find out what an app sends to model APIs (prompts, user data, keys) and whether an AI key is compiled into it.
+The trace flags requests to OpenAI, Anthropic, Gemini and other model endpoints, and `mitre_map.py` maps them, and any embedded AI keys, to MITRE ATLAS techniques. You get the exact fields sent to the model and the code that sends them.
+
+**Detection engineering.** Turn any of the above into content your SOC can use.
+`yara_from_requests.py` makes hunt rules from captured endpoints, `mitre_map.py` writes an ATT&CK Navigator layer, `export_maltego.py` builds a code → URL → domain → IP graph, and `sysmon_events.py` ties Sysmon network events back to the requests.
 
 ## The idea
 
@@ -88,6 +133,15 @@ Full instructions, including WSL2: [docs/setup.md](docs/setup.md).
 
 ## Usage
 
+> **New to reverse engineering?** You don't need an RE background to get the first,
+> most useful answers out of this. Capturing traffic and reading `trace/report.md` tells you
+> what an app sends and which source line sent it, using nothing but the commands below. The
+> deeper steps (decompiling, diffing a patch, fuzzing) are there when a job needs them, and
+> each one has a short explainer and a tip where it comes up. If you'd rather click than type,
+> the [dashboard](#dashboard) runs the common sequences as buttons. Start with the
+> [walkthrough](docs/walkthrough.md) for a narrated run, or [a worked
+> example](docs/walkthrough.md#worked-example-a-privacy-check-on-an-app).
+
 The GIFs below are recordings of the real commands against this repo's test material (`bash demos/prepare.sh`, then `python3 demos/record.py`). Nothing in them is mocked.
 
 ### Capture and trace
@@ -100,6 +154,8 @@ bash scripts/trace.sh --pcap captures/*/capture.pcapng --app ./app --out trace
 ```
 
 `trace.sh` unpacks the app, lists what left, has REA read the capture independently, matches each request to code, builds a hunt rule, runs YARA, maps to ATT&CK/ATLAS, exports for Maltego, and writes `trace/report.md`.
+
+> **Tip.** Run step one first: `yara rules/yara/tls_libraries.yar ./app` names the TLS library, which decides the capture mode. If it comes back empty the app is probably statically linked (common with Go), and you capture with `--gotls <binary>` or fall back to [memory analysis](#memory-analysis). `trace.sh` reads a plain pcap or a HAR too, so you can try the whole flow on traffic you already have before you capture anything live.
 
 ![picking the module and building the capture command](docs/demos/02-capture.gif)
 
@@ -120,6 +176,19 @@ python3 scripts/requests_from_pcap.py session.har --summary --only-data
 ![what left: pcapng and HAR](docs/demos/04-what-left.gif)
 
 ### Who called the TLS write
+
+A string match tells you where the code *probably* is. To prove which code *actually* made a
+call, catch the stack at the moment of the send. The toolkit records each caller as a
+position inside a file on disk, which is exactly what a decompiler wants:
+
+![From a live call stack to the function that sent it](docs/images/stack-to-function.svg)
+
+> **New to this?** A live address like `0x7f3a...` is different every run, because the OS
+> loads libraries at a random base (ASLR). Subtract the library's load base and you get the
+> *file offset*, a fixed position inside the file on disk that you, a decompiler, and a
+> teammate on another machine all see the same way. `tls_stacks.sh` does that subtraction for
+> you and also finds the start of the enclosing function, so you can open it directly.
+
 
 `match_source.py` finds the string; the live call stack proves who sent it, with no source and no proxy. On Linux, `tls_stacks.sh` breakpoints the TLS write functions (gdb) or uses eBPF uprobes (bpftrace), and resolves each caller to `library@0xFILEOFFSET` plus the start of its function (from `.eh_frame`), which is exactly what the decompiler wants:
 
@@ -148,6 +217,8 @@ rea decompile ./bin/beacon --file-offset=0x20b8 --provider ghidra --json       #
 
 ![byte offsets in ELF and Go binaries](docs/demos/08-native.gif)
 
+> **Tip.** A string match is a lead, not a verdict. The same host or field name can sit in dead code, a test fixture, or a bundled SDK the app never calls. Confirm it with the call path (the live stack above, or the decompiler's xrefs) before you name it the sender. In a stripped binary, start from the offset's cross-references and walk *up* to the exported function.
+
 Engine setup and the walk from offset to function to callers: [docs/reverse-engineering.md](docs/reverse-engineering.md).
 
 ### Capabilities, strings, packers, symbols
@@ -164,7 +235,7 @@ The symbol cache (`_NT_SYMBOL_PATH`, WinDbg syntax) drops straight into Ghidra's
 
 ### Memory analysis
 
-When the TLS stack can't be hooked (static, custom or unusual TLS), the plaintext still passes through memory:
+When the TLS stack can't be hooked (static, custom or unusual TLS), the plaintext still passes through memory. The app has to assemble a readable request before it encrypts it, so the hosts, paths and field names from your capture are sitting in the process's heap. You scan live memory or a core dump for them:
 
 ```bash
 sudo bash scripts/memory.sh scan --pid 1234 --trace trace       # YARA + hunt rule on live process memory
@@ -184,6 +255,15 @@ bash scripts/patchdiff.sh --apt libexpat1 --path "/usr/lib/x86_64-linux-gnu/libe
 bash scripts/patchdiff.sh --old vuln/clfs.sys --new patched/clfs.sys --out diff
 sed -n '/Likely fix/,/## /p' diff/patchdiff.md
 ```
+
+![From a security update to the fix it made](docs/images/patch-diff.svg)
+
+> **Why this matters even if you never RE.** When a vendor ships a security fix, attackers
+> diff it to find the bug, so the gap between patch and exploit is short. The same diff tells
+> *you* what was actually broken (to judge your exposure) and hands you a YARA signature that
+> says which of your hosts are still on the vulnerable build. Start with the top-ranked
+> function's diff: a new `if (len > ...) return error` is the classic shape of a memory-safety
+> fix.
 
 This is the public, open-source form of the workflow Project Zero and others describe for root-causing n-days. [docs/patch-diffing.md](docs/patch-diffing.md).
 
