@@ -90,6 +90,8 @@ jobs:
         run: |
           sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff,symbols,frida
           echo "/usr/local/bin" >> "$GITHUB_PATH"
+          # The runner presets JAVA_HOME to JDK 17; REA's Ghidra provider needs 25+.
+          echo "JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 22

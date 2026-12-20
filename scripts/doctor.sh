@@ -191,8 +191,13 @@ if have rea; then
     if printf '%s' "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("healthy") or d.get("ok") else 1)' 2>/dev/null; then
       pass "rea:$p" "ready"
     else
+      # REA says which of its own checks failed and how to fix it; pass that on.
+      why="$(printf '%s' "$out" | python3 -c 'import json,sys
+d = json.load(sys.stdin)
+bad = [c for c in d.get("scope_checks", []) if c.get("ok") is False]
+print("; ".join("%s: %s" % (c.get("name"), c.get("remediation") or c.get("detail") or "failed") for c in bad[:2]))' 2>/dev/null)"
       case "$p" in
-        ghidra) warn "rea:$p" "not ready: set GHIDRA_INSTALL_DIR and install a JDK (docs/reverse-engineering.md)";;
+        ghidra) warn "rea:$p" "not ready: ${why:-set GHIDRA_INSTALL_DIR and install a JDK 25+} (docs/reverse-engineering.md)";;
         ida)    warn "rea:$p" "not ready: set REA_IDA_MCP_CONFIG (docs/reverse-engineering.md)";;
         hopper) warn "rea:$p" "not ready: Hopper is macOS/Linux; see rea setup --install-hopper";;
       esac
@@ -227,10 +232,23 @@ if [[ $RE -eq 1 ]]; then
   tool dwarf2json dwarf2json --help
   tool ghidriff ghidriff --version
   tool frida frida --version
-  if have java; then
-    jv="$(java -version 2>&1 | grep -m1 ' version ' | grep -oE '"[0-9]+' | tr -d '"')"  # JAVA_TOOL_OPTIONS lines may come first
-    if (( ${jv:-0} >= 25 )); then pass "java" "JDK $jv (REA's Ghidra provider needs 25+)"
-    else warn "java" "JDK ${jv:-?}: REA's Ghidra provider needs 25+ (setup_re.sh installs OpenJDK 25)"; fi
+  # REA (and Ghidra) use $JAVA_HOME when it's set, else the java on PATH, so check that one.
+  # CI runners and SDKMAN often preset JAVA_HOME to an older JDK.
+  javabin="java"; [[ -n "${JAVA_HOME:-}" ]] && javabin="$JAVA_HOME/bin/java"
+  if [[ -x "$javabin" ]] || have "$javabin"; then
+    jv="$("$javabin" -version 2>&1 | grep -m1 ' version ' | grep -oE '"[0-9]+' | tr -d '"')"  # JAVA_TOOL_OPTIONS lines may come first
+    if (( ${jv:-0} >= 25 )); then pass "java" "JDK $jv${JAVA_HOME:+ (JAVA_HOME)} (REA's Ghidra provider needs 25+)"
+    else
+      jdk25=""
+      for d in /usr/lib/jvm/java-2[5-9]-openjdk-* /usr/lib/jvm/temurin-2[5-9]-jdk-*; do
+        [[ -x "$d/bin/java" ]] && { jdk25="$d"; break; }
+      done
+      if [[ -n "$jdk25" ]]; then
+        warn "java" "REA would use JDK ${jv:-?}${JAVA_HOME:+ from JAVA_HOME}; it needs 25+, which is installed: export JAVA_HOME=$jdk25"
+      else
+        warn "java" "JDK ${jv:-?}: REA's Ghidra provider needs 25+ (setup_re.sh installs OpenJDK 25)"
+      fi
+    fi
   else warn "java" "missing: setup_re.sh installs OpenJDK 25"; fi
   if [[ -x "${GHIDRA_INSTALL_DIR:-/nonexistent}/support/analyzeHeadless" ]]; then pass "ghidra" "$GHIDRA_INSTALL_DIR"
   else warn "ghidra" "GHIDRA_INSTALL_DIR not set or wrong: open a login shell after setup_re.sh (source /etc/profile.d/re-toolkit.sh)"; fi
