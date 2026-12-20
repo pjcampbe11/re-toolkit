@@ -2,7 +2,7 @@
 """
 build_release.py - build the release zip and its checksum file.
 
-  dist/RE Toolkit-<version>.zip    the repo at HEAD (git archive: tracked files only,
+  dist/re-toolkit-<version>.zip    the repo at HEAD (git archive: tracked files only,
                                        so captures, runs and caches can never slip in)
   dist/SHA256SUMS                      sha256sum -c format
 
@@ -25,7 +25,7 @@ def main() -> None:
     version = sys.argv[1]
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    name = f"RE Toolkit-{version}"
+    name = f"re-toolkit-{version}"
     out = dist / f"{name}.zip"
     subprocess.run(["git", "-C", str(ROOT), "archive", "--format=zip", f"--prefix={name}/",
                     "-o", str(out), "HEAD"], check=True)
