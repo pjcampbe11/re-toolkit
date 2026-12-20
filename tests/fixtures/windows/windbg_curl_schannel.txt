@@ -1,0 +1,25 @@
+@@HIT fn=sspicli!EncryptMessage tid=28f4
+@@BT
+Child-SP          RetAddr               Call Site
+0000005c`24b6f478 00007ff6`9b0f595e     SspiCli!EncryptMessage
+0000005c`24b6f480 00007ff6`9b0ade34     curl!schannel_send+0x14e
+0000005c`24b6f580 00007ff6`9b0bb1ff     curl!ssl_cf_send+0xe4
+0000005c`24b6f610 00007ff6`9b0bbb4f     curl!Curl_cf_send+0x6f
+0000005c`24b6f660 00007ff6`9b0ab834     curl!Curl_conn_send+0x4f
+0000005c`24b6f6b0 00007ff6`9b0c1129     curl!Curl_xfer_send+0x34
+0000005c`24b6f6f0 00007ff6`9b0c0846     curl!xfer_send+0xa5
+0000005c`24b6f740 00007ff6`9b0cd7f1     curl!Curl_req_send+0xa6
+0000005c`24b6f7b0 00007ff6`9b0a0ec8     curl!Curl_http+0x1f1
+0000005c`24b6f860 00007ff6`9b09fc7d     curl!multistate_do+0xe4
+0000005c`24b6f8e0 00007ff6`9b09f981     curl!multi_runsingle+0x1b9
+0000005c`24b6f960 00007ff6`9b09e35c     curl!multi_perform+0xd9
+0000005c`24b6f9d0 00007ff6`9b09acd3     curl!curl_multi_perform+0x3c
+0000005c`24b6fa10 00007ff6`9b08733d     curl!easy_perform+0x15b
+0000005c`24b6fa60 00007ff6`9b087160     curl!serial_transfers+0xdd
+0000005c`24b6fb00 00007ff6`9b085f4f     curl!run_all_transfers+0x48
+0000005c`24b6fb50 00007ff6`9b0842a8     curl!operate+0x2e7
+0000005c`24b6fba0 00007ff6`9b074978     curl!wmain+0xb0
+0000005c`24b6fbd0 00007ffc`38b3dda7     curl!__scrt_common_main_seh+0x10c
+0000005c`24b6fc10 00007ffc`39759c6c     KERNEL32!BaseThreadInitThunk+0x17
+0000005c`24b6fc40 00000000`00000000     ntdll!RtlUserThreadStart+0x2c
+@@END

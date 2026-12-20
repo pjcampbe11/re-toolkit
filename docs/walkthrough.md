@@ -120,8 +120,10 @@ frida -U -f com.example.app -l frida/tls_hooks.js -o tls_stacks.txt
 python3 scripts/tls_stacks.py tls_stacks.txt --out stacks
 ```
 
-Native Windows debuggers produce the same output too — see
-[`debuggers/`](../debuggers) for WinDbg, x64dbg and Immunity scripts.
+Native Windows debuggers (x64dbg, WinDbg) produce the same output too. For a Windows
+program the hook runs on Windows and the rest of this walkthrough runs on Linux, with
+copies of the program's `.exe`/`.dll` passed to `tls_stacks.py --binaries`:
+[Windows programs: which code sent it](windows.md) walks through it end to end.
 
 ## Step 5 — go into the code
 

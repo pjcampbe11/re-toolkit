@@ -57,3 +57,26 @@ def build_pdb(guid: uuid.UUID = GUID, age: int = 1, dbi_age: int | None = None) 
     return b"".join(blocks)
 
 
+
+
+def build_pe_with_pdata(functions=((0x1000, 0x1040), (0x1040, 0x10A0))) -> bytes:
+    """A minimal x64 PE with a .text section (RVA 0x1000, file offset 0x400) and a .pdata
+    section (RVA 0x2000, file offset 0x600) holding one RUNTIME_FUNCTION per function, wired
+    up as data directory 3 (exception). File offset = RVA - 0x1000 + 0x400 inside .text."""
+    img = bytearray(0x800)
+    img[0:2] = b"MZ"
+    struct.pack_into("<I", img, 0x3C, 0x40)
+    img[0x40:0x44] = b"PE\x00\x00"
+    struct.pack_into("<HHIIIHH", img, 0x44, 0x8664, 2, 0, 0, 0, 240, 0x22)
+    opt = 0x58
+    struct.pack_into("<H", img, opt, 0x20B)                                 # PE32+
+    struct.pack_into("<I", img, opt + 112 - 4, 16)                          # NumberOfRvaAndSizes
+    struct.pack_into("<II", img, opt + 112 + 3 * 8, 0x2000, 12 * len(functions))   # exception dir
+    sec = opt + 240
+    img[sec:sec + 8] = b".text\x00\x00\x00"
+    struct.pack_into("<IIII", img, sec + 8, 0x200, 0x1000, 0x200, 0x400)    # vsize, rva, rawsize, rawptr
+    img[sec + 40:sec + 48] = b".pdata\x00\x00"
+    struct.pack_into("<IIII", img, sec + 48, 0x200, 0x2000, 0x200, 0x600)
+    for i, (begin, end) in enumerate(functions):
+        struct.pack_into("<III", img, 0x600 + i * 12, begin, end, 0x3000)
+    return bytes(img)

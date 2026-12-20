@@ -9,7 +9,9 @@ python3 dashboard/server.py --root ~/cases --root ~/apps
 # RE Toolkit dashboard: http://127.0.0.1:8765/?token=...
 ```
 
-Open the printed URL. On WSL2, open it in a Windows browser.
+Open the printed URL. On WSL2, open it in a Windows browser. On a remote or cloud box, tunnel
+the port over SSH with the same number on both ends (`ssh -L 8765:127.0.0.1:8765 you@host`):
+see [Open the dashboard from another machine](../README.md#open-the-dashboard-from-another-machine-ssh-cloud-wsl2).
 
 | Option | Default | |
 | --- | --- | --- |
@@ -70,8 +72,9 @@ There's no "run this command" step on purpose.
 It's a tool for looking at untrusted apps, so the dashboard itself mustn't be the weak
 point:
 
-- **Localhost only.** Binds 127.0.0.1; there's no option to bind elsewhere. For a remote
-  box use `ssh -L 8765:127.0.0.1:8765 host`.
+- **Localhost only.** Binds 127.0.0.1; the only other choice is `--host 0.0.0.0` inside a
+  container. For a remote box use `ssh -L 8765:127.0.0.1:8765 host`, keeping the same port
+  on both ends: the Host check below refuses any other local port.
 - **Token.** Random per start, printed in the URL, required on every API call
   (`X-RE-Toolkit-Token` header; POSTs accept it only as a header). Stops other web pages in
   your browser from starting scans (CSRF). The page removes it from the address bar

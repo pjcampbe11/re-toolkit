@@ -33,9 +33,27 @@ sudo bash scripts/tls_stacks.sh --go --pid 1234 --out stacks                    
 cat stacks/stacks.md     # caller = first frame outside the TLS lib, as library@0xFILEOFFSET (+ function start)
 ```
 
-Windows / macOS / Android / iOS: `frida -U -f com.app -l frida/tls_hooks.js -o stacks.txt`
-then `python3 scripts/tls_stacks.py stacks.txt --out stacks`. Native Windows debuggers:
-`debuggers/windbg_tls_stacks.js`, `debuggers/x64dbg_tls_stacks.py`, `debuggers/immunity_tls_stacks.py`.
+Windows / macOS / Android / iOS: the hook runs there, the analysis back on Linux.
+
+```powershell
+# on Windows (pip install frida-tools); -q -t N = no prompt, stay N s
+frida -n App.exe -l frida\tls_hooks.js -o tls_stacks.txt
+frida -q -t 10 -l frida\tls_hooks.js -o tls_stacks.txt -f C:\path\app.exe -- <args>
+python debuggers\x64dbg_tls_stacks.py --x64dbg C:\x64dbg\release\x64\x64dbg.exe --pid 1234
+# WinDbg/cdb: .logopen C:\t.txt ; .scriptload debuggers\windbg_tls_stacks.js ; !tlshooks ; g
+```
+
+```bash
+# back on Linux, with the program's own .exe/.dll in bins/ (not Windows' DLLs)
+python3 scripts/tls_stacks.py tls_stacks.txt --out stacks --binaries bins --exe app.exe
+# caller: app.exe@0x84d5e (function at 0x84c10)  <- .pdata gives the function start
+rea decompile bins/app.exe --file-offset=0x84c10 --provider ghidra
+```
+
+Android/iOS: `frida -U -f com.app -l frida/tls_hooks.js -o tls_stacks.txt`. Hooked:
+SChannel `EncryptMessage`, `SSL_write(_ex)`, `gnutls_record_send`, NSS `PR_Write`. Not
+hookable: browsers/Electron (BoringSSL compiled in, no exports). Full Windows run:
+[windows.md](windows.md).
 
 ## From an offset to the function (REA + Ghidra)
 

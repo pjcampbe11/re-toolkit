@@ -6,57 +6,40 @@
 // _NT_SYMBOL_PATH set (scripts/setup_re.sh writes one, or fetch_pdb.py has cached the
 // PDBs) the stacks are named - which function in which module sent the request.
 //
-// Functions hooked (whichever the target imports):
-//   schannel!EncryptMessage / sspicli!EncryptMessage   SChannel (native Windows TLS)
-//   ncrypt!SslEncryptPacket                             SChannel low level
-//   libssl!SSL_write / SSL_write_ex                     bundled OpenSSL/BoringSSL
-//   nss3!PR_Write                                       NSS (Firefox family)
+// Functions hooked (whichever the target loads):
+//   sspicli!EncryptMessage      SChannel, Windows' own TLS: Windows' curl.exe, WinHTTP,
+//                               WinINet, .NET SslStream (secur32's export forwards here)
+//   libssl*!SSL_write / _ex     OpenSSL/BoringSSL bundled with the program. WinDbg turns
+//                               '-' in module names into '_': libssl-3-x64.dll = libssl_3_x64
+//   nss3!PR_Write               NSS (Firefox family)
 //
-// Use (in WinDbg, target loaded/attached):
+// Use (in WinDbg, with the target started or attached):
+//   .logopen C:\path\tls_stacks.txt       ; FIRST, or nothing is saved
 //   .scriptload C:\path\to\windbg_tls_stacks.js
-//   !tlshooks                      ; set the breakpoints
-//   g                              ; run; each send prints its stack
-//   .logopen C:\path\tls_stacks.txt  (before g, to save it)
-// The printed blocks use the same @@HIT/@@BT/@@END markers scripts/tls_stacks.py reads.
+//   !tlshooks                             ; request the breakpoints
+//   g                                     ; run; each TLS send prints its stack and continues
+//   .logclose                             ; when done
+// Each send is printed as @@HIT / @@BT / the "k" stack / @@END, the markers
+// scripts/tls_stacks.py reads. Frames without symbols come out as module+0xRVA; give
+// tls_stacks.py --binaries (a folder with the .exe/.dll) to turn those into file offsets.
+// WinDbg logs the stack only; for a note on what each send was (HTTP method and path),
+// use debuggers/x64dbg_tls_stacks.py or frida/tls_hooks.js.
 //
-// This only sets breakpoints and reads registers/memory to classify the buffer; it never
-// changes the target. Run it only against software you are authorised to analyse.
+// This only sets breakpoints and prints stacks; it never changes the target or its traffic.
+// Run it only against software you are authorised to analyse.
 "use strict";
+/* global host */   // provided by WinDbg's JavaScript provider; never redefine it
 
 const TARGETS = [
-    "schannel!EncryptMessage", "sspicli!EncryptMessage", "ncrypt!SslEncryptPacket",
-    "libssl!SSL_write", "libssl-3!SSL_write", "libssl!SSL_write_ex",
+    "sspicli!EncryptMessage",
+    "libssl_3_x64!SSL_write", "libssl_3_x64!SSL_write_ex", "libssl_3!SSL_write", "libssl_3!SSL_write_ex",
+    "libssl_1_1_x64!SSL_write", "libssl_1_1!SSL_write", "libssl!SSL_write", "libssl!SSL_write_ex",
     "nss3!PR_Write",
 ];
 
-function host() { return host; }                     // placeholder so linters relax
 const dbg = () => host.namespace.Debugger;
 
 function log(s) { host.diagnostics.debugLog(s + "\n"); }
-
-function classifyBuffer(addr, len) {
-    // Read up to 64 bytes and name the traffic without logging its contents.
-    try {
-        len = len.compareTo ? len.asNumber() : len;
-    } catch (e) { len = 0; }
-    if (!addr || len <= 0) return "empty";
-    let n = Math.min(len, 64);
-    let bytes;
-    try {
-        bytes = host.memory.readMemoryValues(addr, n, 1);
-    } catch (e) { return "unreadable"; }
-    let s = "";
-    for (let i = 0; i < n; i++) s += String.fromCharCode(bytes[i]);
-    let m = s.match(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (\S+) HTTP\/1\.[01]/);
-    if (m) return "http1 " + m[1] + " " + m[2].split("?")[0];
-    if (s.substr(0, 3) === "PRI") return "http2 preface";
-    if (n >= 9) {
-        let t = bytes[3];
-        let names = { 0: "DATA", 1: "HEADERS", 4: "SETTINGS", 8: "WINDOW_UPDATE" };
-        if (names[t]) return "http2 " + names[t] + " frame";
-    }
-    return "other (" + len + " bytes)";
-}
 
 // A breakpoint command that prints the marker block, then continues (gc).
 function setHooks() {
@@ -71,18 +54,17 @@ function setHooks() {
                 'bu ' + sym + ' ".printf \\"@@HIT fn=' + sym + ' tid=%x\\\\n\\", @$tid; ' +
                 '.echo @@BT; k 40; .echo @@END; gc"');
             set++;
-            log("hooked " + sym);
         } catch (e) {
-            // symbol not present in this target; skip quietly
+            log("RE Toolkit: could not set a breakpoint on " + sym + ": " + e);
         }
     }
-    if (set === 0) {
-        log("RE Toolkit: none of the TLS send functions resolved. Load symbols (.reload /f) " +
-            "and make sure the target has started, then run !tlshooks again.");
-    } else {
-        log("RE Toolkit: " + set + " breakpoint(s) set. Run the target (g); each send prints a stack.");
-        log("Tip: .logopen a file first, then: python3 scripts/tls_stacks.py <file> --out stacks");
-    }
+    // bu ("unresolved") accepts a function whose DLL isn't loaded yet and arms it when the
+    // DLL loads, so these are requests, not proof of a hook. "bl" shows which resolved.
+    log("RE Toolkit: " + set + " breakpoint(s) requested on the TLS send functions; the ones in " +
+        "DLLs the program loads later arm themselves when they load. Type bl to see which resolved.");
+    log("Run the target (g); each TLS send prints @@HIT, the stack (k) and @@END, then continues.");
+    log("Save the output with .logopen <file> BEFORE g, then on Linux: " +
+        "python3 scripts/tls_stacks.py <file> --out stacks --binaries <folder with the .exe/.dll>");
     return set;
 }
 

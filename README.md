@@ -54,7 +54,7 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
 - [Sources](#sources)
 - [License](#license)
 
-Deeper docs: [Walkthrough (start to finish)](docs/walkthrough.md) · [Field guide (command-first)](docs/field-guide.md) · [Setup](docs/setup.md) · [Reverse engineering](docs/reverse-engineering.md) · [Patch diffing](docs/patch-diffing.md) · [Memory](docs/memory.md) · [Integrations: MITRE/Maltego/Sysmon/Frida](docs/integrations.md) · [Fuzzing](docs/fuzzing.md) · [File formats](docs/file-formats.md) · [VirusTotal](docs/virustotal.md) · [Model review](docs/llm.md) · [Dashboard](docs/dashboard.md) · [Codex prompt](prompts/codex-trace.md)
+Deeper docs: [Walkthrough (start to finish)](docs/walkthrough.md) · [Windows programs](docs/windows.md) · [Field guide (command-first)](docs/field-guide.md) · [Setup](docs/setup.md) · [Reverse engineering](docs/reverse-engineering.md) · [Patch diffing](docs/patch-diffing.md) · [Memory](docs/memory.md) · [Integrations: MITRE/Maltego/Sysmon/Frida](docs/integrations.md) · [Fuzzing](docs/fuzzing.md) · [File formats](docs/file-formats.md) · [VirusTotal](docs/virustotal.md) · [Model review](docs/llm.md) · [Dashboard](docs/dashboard.md) · [Codex prompt](prompts/codex-trace.md)
 
 ## Use cases
 
@@ -204,7 +204,7 @@ frida -U -f com.example.app -l frida/tls_hooks.js -o tls_stacks.txt    # Android
 python3 scripts/tls_stacks.py tls_stacks.txt --out stacks
 ```
 
-Native Windows debuggers are covered too, same output: [`debuggers/windbg_tls_stacks.js`](debuggers/windbg_tls_stacks.js), [`debuggers/x64dbg_tls_stacks.py`](debuggers/x64dbg_tls_stacks.py), and the legacy [`debuggers/immunity_tls_stacks.py`](debuggers/immunity_tls_stacks.py).
+Native Windows debuggers are covered too, same output: [`debuggers/x64dbg_tls_stacks.py`](debuggers/x64dbg_tls_stacks.py), [`debuggers/windbg_tls_stacks.js`](debuggers/windbg_tls_stacks.js), and the legacy [`debuggers/immunity_tls_stacks.py`](debuggers/immunity_tls_stacks.py). They run **on Windows** next to the program, hooking SChannel (`EncryptMessage`, Windows' own TLS) as well as OpenSSL and NSS; you bring the log back to Linux, and `tls_stacks.py --binaries` turns each frame into a file offset and function start from the `.exe`'s own unwind table. **[Windows programs: which code sent it](docs/windows.md)** walks through it end to end on Windows' own `curl.exe`, with Frida, x64dbg and WinDbg agreeing on the same function.
 
 ### From an offset to the function
 
@@ -342,6 +342,27 @@ Pick a capture and an app, press a playbook, watch it run, read the results in t
 
 Local-only, token-protected, no shell. Add your own combinations in `dashboard/playbooks.json`: [docs/dashboard.md](docs/dashboard.md).
 
+### Open the dashboard from another machine (SSH, cloud, WSL2)
+
+The dashboard listens on the machine's own `127.0.0.1` only, so nothing else on the network can reach it. To use it from your laptop's browser, bring that port to you:
+
+**WSL2 → your Windows browser.** Nothing to do: start it in Ubuntu and open the printed `http://127.0.0.1:8765/?token=...` in Edge or Chrome on Windows. WSL forwards localhost by default.
+
+**A remote or cloud Ubuntu box you SSH into.** One command from your laptop (Linux, macOS, or Windows PowerShell, which has `ssh` built in) both logs you in and opens the tunnel:
+
+```bash
+ssh -L 8765:127.0.0.1:8765 you@your-server          # keep this session open
+cd re-toolkit && python3 dashboard/server.py --root ~/cases   # run this inside it
+```
+
+Then open the printed `http://127.0.0.1:8765/?token=...` on your laptop. The tunnel lasts as long as that SSH session.
+
+> **Keep the same port number on both sides of `-L`.** The dashboard only answers requests addressed to its own `127.0.0.1:PORT`/`localhost:PORT` (that blocks DNS-rebinding attacks), so `-L 9000:127.0.0.1:8765` gets `403 bad Host header`. If 8765 is busy on your laptop, move both ends: `ssh -L 8766:127.0.0.1:8766 ...` and `server.py --port 8766`.
+
+**In a container.** Start it with `--host 0.0.0.0` (allowed only inside a container) and publish it to loopback: `docker run -p 127.0.0.1:8765:8765 ...`.
+
+If WSL2 ever refuses the connection, localhost forwarding has been turned off: put `localhostForwarding=true` under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown` and start Ubuntu again.
+
 ## Platforms
 
 Capture needs Linux (eBPF); the analysis half runs anywhere, and Frida reaches Windows, macOS, Android and iOS.
@@ -353,7 +374,8 @@ Capture needs Linux (eBPF); the analysis half runs anywhere, and Frida reaches W
 | WSL2 (Ubuntu 24.04/26.04) | Supported: captures programs inside WSL, not Windows programs (use Frida or Sysmon for those). [docs/setup.md#wsl2](docs/setup.md#wsl2) |
 | Cloud VM | `deploy/cloud-init.yaml`; dashboard behind an SSH tunnel |
 | Containers | Analysis profile (no eBPF capture). `deploy/Dockerfile` |
-| Windows / macOS / Android / iOS | Via Frida and the native debuggers, for the hooks and analysis steps |
+| Windows | The hook step runs on Windows (Frida, x64dbg, WinDbg; verified on Windows 11 against `curl.exe`/SChannel), the analysis on Linux or WSL2. [docs/windows.md](docs/windows.md) |
+| macOS / Android / iOS | Via Frida, for the hook step; analysis on Linux |
 
 ## Testing and what was verified
 
@@ -363,7 +385,7 @@ python3 -m pytest tests -q        # 195+ tests
 
 ![the test suite](docs/demos/13-tests.gif)
 
-The suite covers decryption and parsing, REA agreement, code matching (ELF/Go offsets byte for byte, source maps), every file format (nested, with traversal/symlink/zip-bomb refused), YARA, VirusTotal (fake API), the model review (fake Ollama/OpenAI/Anthropic), the dashboard (token, Host header, path roots), the MITRE mapping (every ID real and current), patch-diff ranking and signatures, the fuzz harness (compiles and runs), the TLS-stack parser (gdb, bpftrace, x64dbg, WinDbg formats), PDB fetching (CodeView + MSF parsing, GUID/age match), memory scan/dump/hunt, shellcheck, and every doc link.
+The suite covers decryption and parsing, REA agreement, code matching (ELF/Go offsets byte for byte, source maps), every file format (nested, with traversal/symlink/zip-bomb refused), YARA, VirusTotal (fake API), the model review (fake Ollama/OpenAI/Anthropic), the dashboard (token, Host header, path roots), the MITRE mapping (every ID real and current), patch-diff ranking and signatures, the fuzz harness (compiles and runs), the TLS-stack tools (the parser on gdb, bpftrace, Frida, x64dbg and WinDbg logs, including real ones recorded on Windows; PE `.pdata` and ELF `.eh_frame` function starts; the x64dbg script against a stand-in for its client; Frida live against curl), PDB fetching (CodeView + MSF parsing, GUID/age match), memory scan/dump/hunt, shellcheck, and every doc link.
 
 Beyond the unit tests, the whole kit was installed and run on a **real Ubuntu 26.04.1 machine under WSL2** (kernel 6.18):
 
@@ -371,8 +393,9 @@ Beyond the unit tests, the whole kit was installed and run on a **real Ubuntu 26
 - A **live ecapture capture** of curl decrypts, cross-checks with REA, and matches to `src/telemetry.js:31`.
 - The RE workbench installed and ran on real binaries: **capa** and **FLOSS** on `/usr/bin/curl` and Windows `curl.exe`; **fetch_pdb.py** downloaded verified PDBs for `kernel32.dll`, `ntdll.dll`, `winhttp.dll`, `notepad.exe` from Microsoft's symbol server; **REA's Ghidra provider** (Ghidra 12.2, JDK 25) decompiled real functions; **tls_stacks.sh** caught curl's `SSL_write` caller and the offset landed exactly after the `call SSL_write@plt`.
 - **Patch diffing** ran end to end on a real security update, **libexpat1 2.7.4-1 → 2.7.4-1ubuntu0.5**: ghidriff reported 2 added and 54 modified functions, the shortlist ranked the real fix function first with its added bounds checks, and the generated YARA signature matched the patched build and not the vulnerable one.
+- On Windows 11, against Windows' own `curl.exe` (SChannel): **Frida** (`frida/tls_hooks.js`, Frida 17), **x64dbg** (`x64dbg_tls_stacks.py` with x64dbg Automate) and **WinDbg** (`windbg_tls_stacks.js` in cdb) all caught the send and named the same caller; `tls_stacks.py --binaries` found its function start in `.pdata`, which matches WinDbg's Microsoft symbols and the disassembly, and **REA's Ghidra provider** decompiled that function from the PE by file offset. The three logs are test fixtures, and the Frida script also runs live against curl in CI.
 
-Not re-tested per release: IDA/Hopper engines (commands follow REA's docs), live VirusTotal and the hosted OpenAI/Anthropic APIs (no keys; formats follow the providers' docs and are checked against fakes), and the Windows/mobile debugger and Frida scripts on-device (their output format is parsed in tests; they run where those OSes are).
+Not re-tested per release: IDA/Hopper engines (commands follow REA's docs), live VirusTotal and the hosted OpenAI/Anthropic APIs (no keys; formats follow the providers' docs and are checked against fakes), the Windows debugger scripts (they need Windows; their recorded logs and a stand-in for the x64dbg client are tested), and Frida on Android/iOS devices.
 
 ## Safety and privacy
 

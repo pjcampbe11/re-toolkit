@@ -86,9 +86,9 @@ jobs:
           echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
           sudo apt-get update -q
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark yara 7zip squashfs-tools             rpm2cpio zstd util-linux gdb binutils python3-pytest pipx
-      - name: RE workbench (Ghidra, capa, FLOSS, ghidriff, Volatility, symbols)
+      - name: RE workbench (Ghidra, capa, FLOSS, ghidriff, Volatility, symbols, Frida)
         run: |
-          sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff,symbols
+          sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff,symbols,frida
           echo "/usr/local/bin" >> "$GITHUB_PATH"
       - name: RE + patch-diff + memory + MITRE tests
         run: |

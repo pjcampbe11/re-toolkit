@@ -1,0 +1,20 @@
+@@HIT fn=EncryptMessage note=http1:GET:/v1/collect tid=24808
+@@BT
+#  0x7ffc35732db0 SspiCli.dll!SealMessage rva=0x2db0 off=0x2db0
+#  0x7ff69b0f595e curl.exe!? rva=0x8595e off=0x84d5e
+#  0x7ff69b0ade34 curl.exe!? rva=0x3de34 off=0x3d234
+#  0x7ff69b0bb1ff curl.exe!? rva=0x4b1ff off=0x4a5ff
+#  0x7ff69b0bbb4f curl.exe!? rva=0x4bb4f off=0x4af4f
+#  0x7ff69b0ab834 curl.exe!? rva=0x3b834 off=0x3ac34
+#  0x7ff69b0c1129 curl.exe!? rva=0x51129 off=0x50529
+#  0x7ff69b0c0846 curl.exe!? rva=0x50846 off=0x4fc46
+#  0x7ff69b0cd7f1 curl.exe!? rva=0x5d7f1 off=0x5cbf1
+#  0x7ff69b0a0ec8 curl.exe!? rva=0x30ec8 off=0x302c8
+#  0x7ff69b09fc7d curl.exe!? rva=0x2fc7d off=0x2f07d
+#  0x7ff69b09f981 curl.exe!? rva=0x2f981 off=0x2ed81
+#  0x7ff69b09e35c curl.exe!? rva=0x2e35c off=0x2d75c
+#  0x7ff69b09acd3 curl.exe!? rva=0x2acd3 off=0x2a0d3
+#  0x7ff69b08733d curl.exe!? rva=0x1733d off=0x1673d
+#  0x7ff69b087160 curl.exe!? rva=0x17160 off=0x16560
+#  0x7ff69b085f4f curl.exe!? rva=0x15f4f off=0x1534f
+@@END

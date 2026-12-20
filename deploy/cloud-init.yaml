@@ -11,11 +11,11 @@
 # Size: 2 vCPU / 4 GB RAM / 30 GB disk is comfortable (Ghidra + JDK + capa are ~2 GB).
 # The dashboard binds to 127.0.0.1 only: reach it with ssh -L 8765:127.0.0.1:8765 <vm>.
 #
-# To pin a different release, change RE_TOOLKIT_REF below.
+# To pin a different release (a tag or a branch), change the ref in /etc/re-toolkit-ref below.
 
 write_files:
   - path: /etc/re-toolkit-ref
-    content: "v0.1.0\n"
+    content: "v0.1.1\n"
 
 runcmd:
   - [bash, -c, "set -e; REF=$(cat /etc/re-toolkit-ref); apt-get update -qq; apt-get install -y -qq git; git clone --depth 1 --branch \"$REF\" https://github.com/pjcampbe11/re-toolkit.git /opt/re-toolkit"]

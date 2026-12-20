@@ -1,45 +1,76 @@
 # Frida TLS hooks
 
 `frida/tls_hooks.js` hooks the TLS send path in a running process and prints, for each
-write, the call stack and a sanitized note on the buffer — the cross-platform, in-process
-counterpart of the eBPF capture. Frida reaches **Linux, Windows, macOS, Android and iOS**,
-so this is how RE Toolkit works on a Mac app, an Android APK or an iPhone app, which ecapture
-(Linux eBPF) can't touch. No proxy and no CA, so certificate pinning is irrelevant.
+write, a sanitized note on what was sent and the call stack that sent it: the in-process,
+cross-platform counterpart of the eBPF capture. Frida reaches **Windows, macOS, Android,
+iOS and Linux**, so this is how RE Toolkit works on a Windows program, a Mac app, an
+Android APK or an iPhone app, which ecapture (Linux eBPF) can't touch. No proxy and no CA,
+so certificate pinning doesn't matter.
 
-Install: `sudo bash scripts/setup_re.sh --yes --only frida` (frida-tools), or
-`pipx install frida-tools`. On Android/iOS you also need frida-server on the device (see
-frida.re docs).
+Install: `pip install frida-tools` (Frida 17 or newer; the script uses Frida 17's API), or
+`sudo bash scripts/setup_re.sh --yes --only frida` on Linux. On Android/iOS you also need
+frida-server on the device (see frida.re's docs).
 
 ## Use
 
 ```bash
-frida -U -f com.example.app -l frida/tls_hooks.js -o tls_stacks.txt   # USB device, spawn the app
-frida -U -n Target -l frida/tls_hooks.js                             # attach by name
-frida -p 1234 -l frida/tls_hooks.js -o tls_stacks.txt                # local pid -> file
-frida -l frida/tls_hooks.js -- ./app                                 # spawn a local program
+frida -n App.exe -l frida/tls_hooks.js -o tls_stacks.txt              # attach by name (Windows/macOS/Linux)
+frida -p 1234 -l frida/tls_hooks.js -o tls_stacks.txt                 # attach by pid
+frida -f C:\path\app.exe -l frida/tls_hooks.js -o tls_stacks.txt      # start the program with hooks in place
+frida -U -f com.example.app -l frida/tls_hooks.js -o tls_stacks.txt   # Android/iOS over USB, spawn the app
 ```
 
-The output uses the same `@@HIT/@@BT/@@END` markers the rest of the toolkit reads, so run it
-through the attribution step:
+Without `-q` you get Frida's prompt: use the program, then type `exit`. For a scripted run
+use `-q -t 10` (no prompt, stay attached 10 seconds); `-q` alone detaches as soon as the
+script has loaded, before anything is sent.
+
+Each send comes out as:
+
+```text
+@@HIT fn=EncryptMessage note=http1:GET:/v1/collect tid=24808
+@@BT
+#  0x7ffc35732db0 SspiCli.dll!SealMessage rva=0x2db0 off=0x2db0
+#  0x7ff69b0f595e curl.exe!? rva=0x8595e off=0x84d5e
+...
+@@END
+```
+
+The first frame is the TLS function itself, the next is the code that called it. `rva` is
+the offset from the module's base; `off` is the offset in the file on disk, which the script
+works out in the process from the module's own headers (PE section table on Windows, ELF
+program headers on Linux/Android). `off` is what `rea decompile --file-offset`, Ghidra and
+IDA take. On macOS/iOS only `rva` is given. A frame with a name shows how far it is from
+that name (`Export+0x2f10`): in a stripped module the nearest named export can be far away,
+so trust the offset, not the name. The query string never reaches the log.
+
+Then, on Linux, with copies of the program's own modules in a folder:
 
 ```bash
-python3 scripts/tls_stacks.py tls_stacks.txt --out stacks
+python3 scripts/tls_stacks.py tls_stacks.txt --out stacks --binaries bins/
 ```
 
-Each frame is resolved to `module!symbol` (or `module!0xoffset`); the offset is what
-`match_source.py` and REA's Ghidra/IDA providers take.
+That names the caller as `module@0xOFFSET (function at 0xSTART)`, with the function start
+taken from the unwind tables (`.pdata` on Windows x64, `.eh_frame` on Linux/Android).
+Windows end to end: [docs/windows.md](../docs/windows.md).
 
 ## Hooked functions
 
-- `SSL_write` / `SSL_write_ex` — OpenSSL / BoringSSL. **Android**: apps using the default
+- `EncryptMessage`: Windows SChannel (`sspicli.dll`; `secur32.dll`'s export forwards to
+  it). Windows' own TLS: most native programs, Windows' `curl.exe`, WinHTTP, WinINet and
+  .NET's `SslStream`. The plaintext is inside the `SecBufferDesc` argument; the script
+  reads its data buffer.
+- `SSL_write` / `SSL_write_ex`: OpenSSL / BoringSSL. **Android**: apps using the default
   stack go through conscrypt, which bundles BoringSSL and exports these, so this covers most
-  Android HTTPS. conscrypt loads after start — spawn with `-f` or let the 3-second rescan
-  pick it up.
-- `gnutls_record_send` — GnuTLS.
-- `PR_Write` — NSS (Firefox family).
+  Android HTTPS. conscrypt loads after start; the script rescans every 2 seconds and hooks
+  it when it appears.
+- `gnutls_record_send`: GnuTLS.
+- `PR_Write`: NSS (Firefox family).
 
 ## Platform notes
 
+- **Browsers and Electron apps** (Chrome, Edge, most Electron apps) compile BoringSSL in
+  without exporting its functions, so there's nothing for these hooks to find. Use a HAR
+  export instead (`requests_from_pcap.py` reads HAR).
 - **New macOS / iOS (Network.framework, `nw_connection_send`)**: apps using URLSession on
   current OSes may not call a classic `SSL_write`. Hook `nw_connection_send` or Secure
   Transport (`SSLWrite`) by adding it to the `HOOKS` list; the stack-printing is the same.
@@ -48,6 +79,9 @@ Each frame is resolved to `module!symbol` (or `module!0xoffset`); the offset is 
   interceptor chain. The native hooks here still catch conscrypt's BoringSSL layer
   underneath, which is usually enough to see what left.
 - **Buffer contents** are never printed. Set `PREVIEW` at the top of the script to a byte
-  count only when you must (it will include tokens).
+  count only when you must (it will include tokens); the bytes go into the log as `@@BUF`
+  and `tls_stacks.py --preview N` shows them.
 
-Authorised targets only. Source: <https://frida.re>.
+Tested: live against curl on Linux in CI (`tests/test_tls_stacks.py::test_live_frida_against_curl`),
+and on Windows 11 against Windows' own `curl.exe` (SChannel), with the recorded log in
+`tests/fixtures/windows/`. Authorised targets only. Source: <https://frida.re>.
