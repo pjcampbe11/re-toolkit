@@ -90,6 +90,19 @@ jobs:
         run: |
           sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff,symbols,frida
           echo "/usr/local/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: REA, and a check that it can drive Ghidra
+        run: |
+          npm install -g rea-agents@7.1.0
+          # shellcheck disable=SC1091
+          source /etc/profile.d/re-toolkit.sh
+          # This job exists to test REA + Ghidra, so fail here rather than let the
+          # decompile test skip itself.
+          rea doctor --provider ghidra --json > doctor.json || true
+          python3 -c "import json,sys; d=json.load(open('doctor.json')); print('REA ghidra healthy:', d.get('healthy')); sys.exit(0 if d.get('healthy') else 1)" \
+            || { cat doctor.json; exit 1; }
       - name: RE + patch-diff + memory + MITRE tests
         run: |
           # shellcheck disable=SC1091
