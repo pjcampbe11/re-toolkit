@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag like v0.1.0: the tests run, then the zip and SHA256SUMS are attached to a
-# GitHub release for that tag.
+# Push a tag like v0.1.0: the tests run, then a GitHub release is published for that tag
+# with CHANGELOG.md as its notes. No build artifacts are uploaded.
 
 on:
   push:
@@ -48,12 +48,9 @@ jobs:
       - name: Tests
         run: python3 -m pytest tests -q
 
-      - name: Build
-        run: python3 scripts/build_release.py "${GITHUB_REF_NAME}"
-
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/SHA256SUMS \
+          gh release create "${GITHUB_REF_NAME}" \
             --title "RE Toolkit ${GITHUB_REF_NAME}" --notes-file CHANGELOG.md --verify-tag
