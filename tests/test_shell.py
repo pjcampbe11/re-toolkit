@@ -77,7 +77,9 @@ def test_setup_dry_run_changes_nothing(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path)}
     proc = script("setup.sh", env=env)
     assert "Dry run" in proc.stdout and "npm install --global rea-agents@7.1.0" in proc.stdout
-    assert "uv tool install graphifyy" in proc.stdout and "$graphify" in proc.stdout
+    # graphify is handled whether or not uv is installed (uv path vs the pipx fallback);
+    # both mention the graphifyy package, and the Codex skill note always prints.
+    assert "graphifyy" in proc.stdout and "$graphify" in proc.stdout
     assert list(Path(tmp_path).iterdir()) == []
 
 

@@ -385,7 +385,8 @@ def main() -> None:
     ap.add_argument("--max-files", type=int, default=3, help="candidates per request sent (default 3)")
     ap.add_argument("--max-chars", type=int, default=6000, help="excerpt characters per request (default 6000)")
     ap.add_argument("--max-requests", type=int, default=25, help="requests reviewed per run (default 25)")
-    ap.add_argument("--timeout", type=float, default=180, help="seconds per model call (default 180)")
+    ap.add_argument("--timeout", type=float, default=float(os.environ.get("RE_TOOLKIT_LLM_TIMEOUT", "180")),
+                    help="seconds per model call (default 180, or $RE_TOOLKIT_LLM_TIMEOUT)")
     ap.add_argument("--dry-run", action="store_true", help="write llm_prompts.jsonl, send nothing")
     args = ap.parse_args()
 
