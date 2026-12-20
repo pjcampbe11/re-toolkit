@@ -55,13 +55,3 @@ likely / unconfirmed) | anything the deterministic match missed.
 Rules: don't invent locations. If you can't confirm a path, say "unconfirmed" and why.
 Don't send network traffic, don't run the app, don't upload anything.
 ```
-
-## What the original viral version got wrong
-
-| Post said | Actually |
-| --- | --- |
-| `ecapture tls -m pcapng ... --pcapfile` records TLS "in plaintext" | pcapng mode saves the encrypted packets plus the TLS keys (a Decryption Secrets Block). tshark, Wireshark and REA decrypt it. `-m text` prints plaintext instead. |
-| Tell Codex to "run /graphify" | Codex calls skills with `$`: `$graphify`. |
-| graphify maps "the binary" | graphify parses source code, docs and media. Compiled binaries go through REA (Ghidra, IDA or Hopper). |
-| REA reads `capture.pcapng` | Only REA 7.x (packet capture tools need tshark on Linux). Older installs and forks from before that, such as 6.3, can't. |
-| "Exact file:line that built it" | For source, yes, after confirming the call path. For a compiled binary you get a file offset and a function address, not a source line. |

@@ -17,7 +17,6 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
 - [The idea](#the-idea)
 - [At a glance](#at-a-glance)
 - [How it works](#how-it-works)
-- [What the viral setup gets wrong](#what-the-viral-setup-gets-wrong)
 - [Install anywhere](#install-anywhere)
 - [Usage](#usage)
   - [Capture and trace](#capture-and-trace)
@@ -70,17 +69,6 @@ ecapture attaches eBPF probes to the app's TLS library. In pcapng mode it writes
 From the capture, `requests_from_pcap.py` lists every request and the names of the fields it sent. `match_source.py` searches the app for what a developer had to type — host, path, field names, custom headers — weighted and ranked per file. A hit is a lead; the call path confirms it, and when the code is compiled, the live call stack (`tls_stacks.sh` / Frida) and the decompiler (REA + Ghidra) take over:
 
 ![From a captured request to the code that built it](docs/images/attribution.svg)
-
-## What the viral setup gets wrong
-
-RE Toolkit began from a widely shared "60-second setup" for ecapture + REA + graphify in Codex. The idea is right; four details aren't, and getting them wrong wastes an afternoon:
-
-| The post said | What actually happens |
-| --- | --- |
-| `ecapture tls -m pcapng` "records TLS traffic in plaintext" | pcapng mode stores the encrypted packets and the TLS keys. Tools decrypt it; `-m text` prints plaintext instead. |
-| Tell Codex to "run /graphify" | In Codex, skills use `$`: `$graphify`. |
-| graphify maps "the binary" | graphify parses source code. Compiled code goes through REA and a disassembler. |
-| REA reads `capture.pcapng` | Only REA 7.x, with tshark on Linux. A 6.x fork can't; `doctor.sh` flags it. |
 
 ## Install anywhere
 
