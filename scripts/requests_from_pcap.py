@@ -101,7 +101,18 @@ def run_tshark(tshark: str, pcap: str, keylog: str | None, extra: list[str]) -> 
     if proc.returncode != 0:
         # tshark prints "Running as user root..." on stderr even on success, so only
         # surface stderr when the exit code says something actually failed.
-        sys.exit(f"tshark failed ({proc.returncode}): {proc.stderr.strip()}")
+        msg = proc.stderr.strip()
+        if "permission to read" in msg.lower():
+            # On Ubuntu 24.04+ the Wireshark AppArmor profile can confine tshark so it
+            # can't read capture files outside a few allowed paths, even when the file
+            # mode would allow it. Point the user at the fix instead of a bare error.
+            msg += (
+                "\n\nThe file is readable but tshark was denied by its AppArmor profile "
+                "(common on Ubuntu 24.04+). Fix it one of these ways:\n"
+                "  sudo aa-complain /usr/bin/tshark    # or /usr/sbin/tshark\n"
+                "  # or copy the capture into an allowed path, e.g. $HOME or /tmp, and re-run"
+            )
+        sys.exit(f"tshark failed ({proc.returncode}): {msg}")
     return proc.stdout
 
 

@@ -154,3 +154,4 @@ Steps:
 | REA: `capability_unavailable` for pcap | REA's pcap tools need util-linux `prlimit` at `/usr/bin/prlimit` (Linux). |
 | graphify: command not found | `uv tool update-shell`, then open a new shell. |
 | `$graphify` does nothing in Codex | Re-run `graphify install --platform codex`, restart Codex. |
+| `tshark failed (3): ... permission to read` on a file you own | Ubuntu 24.04+ ships a Wireshark AppArmor profile that can deny `tshark` reads outside a few allowed paths, regardless of file mode. Put it in complain mode: `sudo aa-complain /usr/bin/tshark` (or `/usr/sbin/tshark`), or copy the capture under `$HOME` or `/tmp` and re-run. |

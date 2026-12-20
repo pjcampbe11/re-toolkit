@@ -39,6 +39,17 @@ jobs:
           tshark --version | head -1
           python3 --version
 
+      - name: Let tshark read capture files (Ubuntu 24.04+ AppArmor confines it)
+        run: |
+          # The Wireshark package ships an AppArmor profile that denies tshark reads
+          # outside a few paths; put it in complain mode so it can read the repo fixtures.
+          # (Throwaway CI VM; documented for real hosts in docs/setup.md.)
+          sudo apt-get install -y -q apparmor-utils || true
+          for p in tshark dumpcap; do
+            sudo aa-complain "/usr/bin/$p" 2>/dev/null \
+              || sudo aa-complain "/usr/sbin/$p" 2>/dev/null || true
+          done
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
