@@ -91,10 +91,13 @@ def test_every_script_has_help_or_usage():
 
 
 def test_capture_interface_and_module_checks():
+    # -i any is a usage error (ecapture can't attach to "any"), fatal even in a dry run.
     proc = script("capture.sh", "--dry-run", "-i", "any", check=False)
     assert proc.returncode == 1 and "-i any captures nothing" in proc.stderr
+    # A missing interface is an environment condition: a dry run warns but still prints
+    # the command (you may be generating it to run on another host); a real run rejects it.
     proc = script("capture.sh", "--dry-run", "-i", "nosuchif0", check=False)
-    assert proc.returncode == 1 and "no such interface" in proc.stderr
+    assert proc.returncode == 0 and "no such interface" in proc.stderr and "would run" in proc.stdout
     out = script("capture.sh", "--dry-run", "--gnutls").stdout
     assert "ecapture gnutls -m pcapng -w" in out
     lib = REPO / "README.md"       # any existing file stands in for a bundled libgnutls

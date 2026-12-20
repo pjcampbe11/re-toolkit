@@ -76,7 +76,9 @@ fi
 if [[ -n "$IFACE" && ! -e "/sys/class/net/$IFACE" ]]; then
   have_ifaces=(/sys/class/net/*)
   echo "no such interface: $IFACE (have: ${have_ifaces[*]##*/})" >&2
-  exit 1
+  # A dry run only prints the command it would run, so a missing interface is a
+  # warning there, not a failure (the interface may not be up on this host yet).
+  [[ $DRY -eq 1 ]] || exit 1
 fi
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
