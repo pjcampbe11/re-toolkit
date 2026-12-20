@@ -1,0 +1,5 @@
+@title VirusTotal: lookup only, never upload
+# Dry run first: what would be looked up, the quota it costs, what is never sent
+$ python3 scripts/vt_enrich.py --requests trace/requests.jsonl --files cases/native --binaries-only --dry-run
+# Then for real: export VT_API_KEY=...  and add --summary instead of --dry-run
+@pause 2

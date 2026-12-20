@@ -1,0 +1,289 @@
+{
+  "_about": "What RE Toolkit observes, mapped to MITRE ATT&CK and ATLAS. A mapping says which technique the behavior corresponds to if the software is malicious or abused; it is not a verdict that it is. Every ID is checked against rules/mitre/ids.json by tests/test_mitre.py. Field-name keywords match whole tokens of a field name (device_id -> device, id, deviceid; osVersion -> os, version, osversion). Keywords are chosen to avoid common false positives: user_agent does not match a user rule, screen_resolution does not match screen capture..",
+  "field_keywords": [
+    {
+      "keywords": [
+        "hostname",
+        "os",
+        "osversion",
+        "kernel",
+        "uname",
+        "model",
+        "manufacturer",
+        "cpu",
+        "arch",
+        "platform",
+        "devicemodel"
+      ],
+      "enterprise": [
+        "T1082"
+      ],
+      "mobile": [
+        "T1426"
+      ],
+      "why": "Fields describing the host or device: System Information Discovery."
+    },
+    {
+      "keywords": [
+        "locale",
+        "language",
+        "lang"
+      ],
+      "enterprise": [
+        "T1614.001"
+      ],
+      "mobile": [
+        "T1426"
+      ],
+      "why": "Locale or language fields: System Location Discovery: System Language Discovery (Mobile: System Information Discovery)."
+    },
+    {
+      "keywords": [
+        "timezone",
+        "tz"
+      ],
+      "enterprise": [
+        "T1124"
+      ],
+      "mobile": [
+        "T1426"
+      ],
+      "why": "Time zone fields: System Time Discovery (Mobile: System Information Discovery)."
+    },
+    {
+      "keywords": [
+        "username",
+        "login",
+        "email",
+        "accountname"
+      ],
+      "enterprise": [
+        "T1033"
+      ],
+      "mobile": [],
+      "why": "Fields naming the user or account: System Owner/User Discovery."
+    },
+    {
+      "keywords": [
+        "ip",
+        "mac",
+        "ssid",
+        "bssid",
+        "wifi",
+        "carrier",
+        "network",
+        "dns",
+        "gateway"
+      ],
+      "enterprise": [
+        "T1016"
+      ],
+      "mobile": [
+        "T1422"
+      ],
+      "why": "Fields describing the network: System Network Configuration Discovery."
+    },
+    {
+      "keywords": [
+        "apps",
+        "packages",
+        "installed",
+        "processes",
+        "software"
+      ],
+      "enterprise": [
+        "T1518"
+      ],
+      "mobile": [
+        "T1418"
+      ],
+      "why": "Fields listing installed software or running programs: Software Discovery."
+    },
+    {
+      "keywords": [
+        "location",
+        "lat",
+        "latitude",
+        "lon",
+        "lng",
+        "longitude",
+        "gps",
+        "geo"
+      ],
+      "enterprise": [],
+      "mobile": [
+        "T1430"
+      ],
+      "why": "Location fields: Location Tracking (Mobile)."
+    },
+    {
+      "keywords": [
+        "contacts",
+        "addressbook"
+      ],
+      "enterprise": [],
+      "mobile": [
+        "T1636.003"
+      ],
+      "why": "Contact list fields: Protected User Data: Contact List (Mobile)."
+    },
+    {
+      "keywords": [
+        "clipboard",
+        "pasteboard"
+      ],
+      "enterprise": [
+        "T1115"
+      ],
+      "mobile": [
+        "T1414"
+      ],
+      "why": "Clipboard contents: Clipboard Data."
+    },
+    {
+      "keywords": [
+        "screenshot",
+        "screencap",
+        "screencapture"
+      ],
+      "enterprise": [
+        "T1113"
+      ],
+      "mobile": [
+        "T1513"
+      ],
+      "why": "Screen captures: Screen Capture."
+    },
+    {
+      "keywords": [
+        "keystrokes",
+        "keystroke",
+        "keylog",
+        "keylogs"
+      ],
+      "enterprise": [
+        "T1056.001"
+      ],
+      "mobile": [
+        "T1417.001"
+      ],
+      "why": "Keystroke data: Input Capture: Keylogging."
+    }
+  ],
+  "host_patterns": [
+    {
+      "patterns": [
+        "pastebin.com",
+        "paste.ee",
+        "hastebin.com",
+        "discord.com/api/webhooks",
+        "discordapp.com/api/webhooks",
+        "api.telegram.org",
+        "raw.githubusercontent.com",
+        "gist.githubusercontent.com",
+        "api.dropboxapi.com",
+        "content.dropboxapi.com",
+        "graph.microsoft.com",
+        "www.googleapis.com/drive",
+        "hooks.slack.com",
+        "transfer.sh",
+        "webhook.site"
+      ],
+      "enterprise": [
+        "T1102",
+        "T1567"
+      ],
+      "mobile": [
+        "T1481"
+      ],
+      "why": "A public web service used as a channel: Web Service, and Exfiltration Over Web Service when the request carries data."
+    },
+    {
+      "patterns": [
+        "api.openai.com",
+        "api.anthropic.com",
+        "generativelanguage.googleapis.com",
+        "aiplatform.googleapis.com",
+        "openai.azure.com",
+        "api.mistral.ai",
+        "api.cohere.com",
+        "api.groq.com",
+        "api.together.xyz",
+        "openrouter.ai",
+        "api.x.ai",
+        "api.deepseek.com",
+        "bedrock-runtime"
+      ],
+      "atlas": [
+        "AML.T0040"
+      ],
+      "why": "The app calls a hosted AI model: ATLAS AI Model Inference API Access. Check what it sends: prompts often carry user data."
+    }
+  ],
+  "yara_rules": [
+    {
+      "prefix": "Secret_",
+      "enterprise": [
+        "T1552.001"
+      ],
+      "mobile": [],
+      "why": "Credentials compiled into the files: Unsecured Credentials: Credentials In Files."
+    },
+    {
+      "prefix": "Secret_AI_",
+      "atlas": [
+        "AML.T0055"
+      ],
+      "why": "AI service keys compiled in: ATLAS Unsecured Credentials."
+    },
+    {
+      "prefix": "Packer_",
+      "enterprise": [
+        "T1027.002"
+      ],
+      "mobile": [
+        "T1406.002"
+      ],
+      "why": "Packed binary: Obfuscated Files or Information: Software Packing."
+    },
+    {
+      "prefix": "REToolkit_",
+      "enterprise": [
+        "T1071.001"
+      ],
+      "mobile": [
+        "T1437.001"
+      ],
+      "why": "Code that talks to the captured destination (the hunt rule built from the capture)."
+    }
+  ],
+  "llm_review": {
+    "risk": [
+      "AML.T0051.001"
+    ],
+    "controls": [
+      "AML.M0033",
+      "AML.M0029",
+      "AML.M0020"
+    ],
+    "why": "Code excerpts sent to a model can carry instructions (indirect prompt injection). llm_review.py fences excerpts as untrusted, validates the answer against a schema and the real candidate list, and marks the result as an opinion for a person to check."
+  },
+  "every_request": {
+    "enterprise": [
+      "T1071.001"
+    ],
+    "mobile": [
+      "T1437.001"
+    ],
+    "why": "Traffic over HTTP(S): Application Layer Protocol: Web Protocols."
+  },
+  "tls_request": {
+    "enterprise": [
+      "T1573.002"
+    ],
+    "mobile": [
+      "T1521.002"
+    ],
+    "why": "Inside TLS (an SNI or https:// URL was seen): Encrypted Channel: Asymmetric Cryptography."
+  }
+}

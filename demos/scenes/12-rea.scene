@@ -1,0 +1,6 @@
+@title REA: a second, independent read
+$ rea inspect-pcap-capture "$PWD/cases/capture.pcapng" --json > rea.json
+$ python3 -c "import json;n=json.load(open('rea.json'))['normalized_result'];print('SNI:',n['tls_sni_values']);print('URIs:',*n['http_request_uris'],sep='\n  ')"
+# Same rules, run through REA (what Codex calls)
+$ rea inspect-yara-matches "$PWD/cases/native/beacon-go" --rule-paths "$PWD/rules/yara/tls_libraries.yar" --json | python3 -c "import json,sys;print([m['rule'] for m in json.load(sys.stdin)['normalized_result']['matches']])"
+@pause 2

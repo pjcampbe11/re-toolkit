@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RE Toolkit</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">⇢</span>
+      <div>
+        <h1>RE Toolkit</h1>
+        <p>What left, where it went, and the code that built it.</p>
+      </div>
+    </div>
+    <div id="tools" class="tools" aria-label="Installed tools"></div>
+  </header>
+
+  <main>
+    <section class="panel inputs">
+      <h2>Inputs</h2>
+      <label for="capture">Capture <span class="hint">pcapng (ecapture), pcap, or HAR</span></label>
+      <div class="row">
+        <input id="capture" type="text" placeholder="/path/to/capture.pcapng" autocomplete="off">
+        <button class="ghost" data-browse="capture" type="button">Browse</button>
+      </div>
+
+      <label for="apps">App <span class="hint">source folders, binaries or packages; one per line</span></label>
+      <div class="row">
+        <textarea id="apps" rows="3" placeholder="/path/to/app-src&#10;/path/to/app.apk"></textarea>
+        <button class="ghost" data-browse="apps" type="button">Browse</button>
+      </div>
+
+      <details>
+        <summary>More inputs</summary>
+        <label for="keylog">TLS keylog <span class="hint">only if keys aren't embedded</span></label>
+        <div class="row">
+          <input id="keylog" type="text" placeholder="/path/to/keys.log" autocomplete="off">
+          <button class="ghost" data-browse="keylog" type="button">Browse</button>
+        </div>
+        <label for="hashes">Hashes for VirusTotal <span class="hint">one per line</span></label>
+        <textarea id="hashes" rows="2" placeholder="sha256..."></textarea>
+        <label for="pid">PID <span class="hint">for the capture command</span></label>
+        <input id="pid" type="text" inputmode="numeric" placeholder="4242" autocomplete="off">
+      </details>
+
+      <p id="vtnote" class="note"></p>
+    </section>
+
+    <section class="panel playbooks">
+      <h2>Playbooks</h2>
+      <div id="playbooks"></div>
+    </section>
+
+    <section class="panel runs">
+      <div class="runs-head">
+        <h2>Runs</h2>
+        <div id="runlist" class="runlist"></div>
+      </div>
+      <div id="runview" class="runview empty">
+        <p>Pick inputs, press a playbook. Output streams here.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="browser">
+    <form method="dialog" class="browser">
+      <div class="browser-head">
+        <strong id="browser-path"></strong>
+        <button class="ghost" value="close">Close</button>
+      </div>
+      <ul id="browser-list"></ul>
+      <p class="hint">Only folders the server was started with (--root) are shown.</p>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

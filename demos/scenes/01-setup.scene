@@ -1,0 +1,8 @@
+@title setup: dry run, then the host check
+# setup.sh shows every command first; --yes runs them
+$ bash scripts/setup.sh | sed -n '1,18p'
+@pause 1.5
+@clear
+# doctor.sh checks every piece (run it with sudo on the capture host)
+$ bash scripts/doctor.sh --analysis
+@pause 2

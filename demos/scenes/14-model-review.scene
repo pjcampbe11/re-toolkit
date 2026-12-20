@@ -1,0 +1,8 @@
+@title model review: local by default, remote only if you opt in
+# Read exactly what a model would be given. Names only; secrets redacted; nothing sent
+$ python3 scripts/llm_review.py trace --app cases/demo-app --dry-run
+$ python3 -c "import json;p=json.loads(open('trace/llm_prompts.jsonl').readline())['user'];print(p[:900])"
+# A frontier API is refused until you opt in: code excerpts would leave the machine
+$ ANTHROPIC_API_KEY=placeholder python3 scripts/llm_review.py trace --app cases/demo-app --provider anthropic --model claude-sonnet-5-5 || true
+# Local: --provider ollama --model qwen2.5:7b   Remote: add --allow-remote
+@pause 2

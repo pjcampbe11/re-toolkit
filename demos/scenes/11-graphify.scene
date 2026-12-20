@@ -1,0 +1,6 @@
+@title graphify: the call path in source
+$ cp -r cases/demo-app graph-app && graphify extract graph-app --code-only 2>&1 | tail -2
+# Who calls the function that builds POST /v1/collect?
+$ graphify explain "sendTelemetry" --graph graph-app/graphify-out/graph.json 2>&1 | head -12
+# In Codex the same graph is one skill away: $graphify
+@pause 2

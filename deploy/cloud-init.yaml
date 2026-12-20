@@ -1,0 +1,24 @@
+#cloud-config
+# deploy/cloud-init.yaml - build RE Toolkit on a fresh cloud VM at first boot.
+#
+# Paste this as "user data" when you launch an official Ubuntu 26.04 or 24.04 image
+# (AWS EC2, Google Compute Engine, Azure, DigitalOcean, Hetzner, OpenStack, Multipass,
+# or anything else that runs cloud-init). About 10-15 minutes after boot the full
+# profile is installed. Watch progress with:
+#   ssh <vm> 'sudo tail -f /var/log/re-toolkit-bootstrap.log'
+#   ssh <vm> 'cloud-init status --wait'
+#
+# Size: 2 vCPU / 4 GB RAM / 30 GB disk is comfortable (Ghidra + JDK + capa are ~2 GB).
+# The dashboard binds to 127.0.0.1 only: reach it with ssh -L 8765:127.0.0.1:8765 <vm>.
+#
+# To pin a different release, change RE_TOOLKIT_REF below.
+
+write_files:
+  - path: /etc/re-toolkit-ref
+    content: "v0.1.0\n"
+
+runcmd:
+  - [bash, -c, "set -e; REF=$(cat /etc/re-toolkit-ref); apt-get update -qq; apt-get install -y -qq git; git clone --depth 1 --branch \"$REF\" https://github.com/pjcampbe11/re-toolkit.git /opt/re-toolkit"]
+  - [bash, -c, "bash /opt/re-toolkit/scripts/bootstrap.sh --yes --profile full"]
+
+final_message: "RE Toolkit cloud-init finished after $UPTIME seconds; log: /var/log/re-toolkit-bootstrap.log"

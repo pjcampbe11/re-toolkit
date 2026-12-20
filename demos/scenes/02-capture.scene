@@ -1,0 +1,10 @@
+@title capture: pick the ecapture module, then the command
+# Before capturing: which TLS library does each binary use?
+$ yara -w rules/yara/tls_libraries.yar cases/native/beacon
+$ yara -w rules/yara/tls_libraries.yar cases/native/beacon-go
+# OpenSSL -> "ecapture tls". Go -> "ecapture gotls". capture.sh builds the command:
+$ bash scripts/capture.sh --dry-run --pid 4242 -i eth0
+$ bash scripts/capture.sh --dry-run --gotls cases/native/beacon-go
+# For real: sudo bash scripts/capture.sh --pid <PID>   (Ctrl-C to stop)
+# It writes capture.pcapng (packets + TLS keys) and manifest.json (sha256, command)
+@pause 2

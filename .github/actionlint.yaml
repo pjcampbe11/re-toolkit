@@ -1,0 +1,5 @@
+# ubuntu-26.04 is a GitHub-hosted runner (generally available since 2026-09-17), but
+# actionlint releases that predate it don't know the label yet.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

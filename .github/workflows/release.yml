@@ -1,0 +1,49 @@
+name: Release
+
+# Push a tag like v0.1.0: the tests run, then the zip and SHA256SUMS are attached to a
+# GitHub release for that tag.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+            tshark yara 7zip squashfs-tools rpm2cpio zstd util-linux shellcheck gcc libssl-dev golang-go \
+            python3 python3-pytest pipx
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Tools
+        run: |
+          npm install -g rea-agents@7.1.0
+          pipx install graphifyy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Tests
+        run: python3 -m pytest tests -q
+
+      - name: Build
+        run: python3 scripts/build_release.py "${GITHUB_REF_NAME}"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/SHA256SUMS \
+            --title "RE Toolkit ${GITHUB_REF_NAME}" --notes-file CHANGELOG.md --verify-tag

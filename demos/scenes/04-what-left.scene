@@ -1,0 +1,8 @@
+@title what left: pcapng, HAR, keylog
+# ecapture pcapng: keys are embedded, tshark decrypts on its own
+$ python3 scripts/requests_from_pcap.py cases/capture.pcapng --summary
+# A HAR export (browser DevTools, mitmproxy, Burp, Charles) works the same
+$ python3 scripts/requests_from_pcap.py cases/session.har --summary --only-data
+# Field NAMES only by default. Values stay out unless you ask:
+$ python3 scripts/requests_from_pcap.py cases/capture.pcapng --only-data | head -1 | cut -c1-200
+@pause 2

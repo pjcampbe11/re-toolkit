@@ -1,0 +1,8 @@
+@title YARA: secrets, pinning, SDKs, and a hunt rule from the capture
+$ yara -w rules/yara/embedded_secrets.yar rules/yara/cert_pinning.yar rules/yara/analytics_sdks.yar cases/sweep/vendor.bundle.js
+# Build a hunting rule from what the app actually sent
+$ python3 scripts/requests_from_pcap.py cases/capture.pcapng --only-data > requests.jsonl
+$ python3 scripts/yara_from_requests.py requests.jsonl > hunt.yar && sed -n '/rule REToolkit_telemetry/,/^}/p' hunt.yar
+# Hunt for the same code anywhere: source, packages, binaries
+$ yara -r hunt.yar cases
+@pause 2

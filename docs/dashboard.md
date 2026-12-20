@@ -1,0 +1,91 @@
+# Dashboard
+
+A local web UI for the toolkit: pick a capture and an app, press a playbook, watch the
+log, read the results in tabs (report, requests, code matches, YARA, hunt rule,
+VirusTotal, code graph).
+
+```bash
+python3 dashboard/server.py --root ~/cases --root ~/apps
+# RE Toolkit dashboard: http://127.0.0.1:8765/?token=...
+```
+
+Open the printed URL. On WSL2, open it in a Windows browser.
+
+| Option | Default | |
+| --- | --- | --- |
+| `--port` | 8765 | |
+| `--root DIR` | the current folder and the repo | folders inputs may come from; repeat for more |
+| `--runs DIR` | `runs/` in the repo | where each run's output goes (gitignored) |
+| `--playbooks FILE` | `dashboard/playbooks.json` | |
+
+Stdlib Python only: nothing to install.
+
+## Playbooks
+
+| Group | Playbook | Steps |
+| --- | --- | --- |
+| Core | Full trace | `trace.sh`: unpack, what left, REA cross-check, code matches, hunt rule, YARA, VirusTotal plan, report |
+| Core | Quick egress triage | what left + REA cross-check |
+| Core | Find the code | what left, unpack, match, report |
+| Reverse engineering | Before you capture | unpack, YARA `tls_libraries` + `packers`, capture command |
+| Reverse engineering | Package deep dive | unpack, every YARA rule set, VirusTotal plan |
+| Reverse engineering | Secrets and pinning sweep | unpack, YARA `embedded_secrets` + `cert_pinning` |
+| Reverse engineering | Third-party SDK inventory | unpack, YARA `analytics_sdks` |
+| Reverse engineering | Code graph (graphify) | graphify on a copy of the source, offline report |
+| Threat hunting | Build a hunt rule | what left, generate `hunt.yar`, unpack, test it on the app |
+| Threat intel | VirusTotal plan | what would be looked up (no network) |
+| Threat intel | VirusTotal lookup | live lookups; needs `VT_API_KEY` in the server's environment |
+| Setup | Host check | `doctor.sh` |
+| Setup | Capture command | the exact `sudo` ecapture command for a terminal |
+
+### Your own playbooks
+
+Add an entry to `dashboard/playbooks.json`:
+
+```json
+{
+  "id": "electron-quick",
+  "name": "Electron app: SDKs and secrets",
+  "group": "Mine",
+  "needs": ["app"],
+  "description": "Open app.asar and look for SDKs and embedded keys.",
+  "steps": [
+    {"type": "unpack"},
+    {"type": "yara", "label": "SDKs and secrets", "rules": ["analytics_sdks", "embedded_secrets"]}
+  ]
+}
+```
+
+Step types: `doctor`, `requests`, `unpack`, `match`, `hunt`, `yara` (`rules`: names from
+`rules/yara/`, `[]` for none, omit for all; `hunt: true` adds the generated rule), `vt`
+(`live: true` for real lookups), `rea`, `graphify`, `report`, `trace` (`vt: true`),
+`capture_cmd`. `"optional": true` skips a step whose inputs are missing instead of
+failing the run. Drop your own `.yar` file in `rules/yara/` and it's available by name.
+
+The server checks the file at start-up and refuses unknown step types and rule names.
+There's no "run this command" step on purpose.
+
+## Security
+
+It's a tool for looking at untrusted apps, so the dashboard itself mustn't be the weak
+point:
+
+- **Localhost only.** Binds 127.0.0.1; there's no option to bind elsewhere. For a remote
+  box use `ssh -L 8765:127.0.0.1:8765 host`.
+- **Token.** Random per start, printed in the URL, required on every API call
+  (`X-RE-Toolkit-Token` header; POSTs accept it only as a header). Stops other web pages in
+  your browser from starting scans (CSRF). The page removes it from the address bar
+  after loading.
+- **Host header check.** Only `127.0.0.1:PORT` or `localhost:PORT`. Stops DNS rebinding.
+- **JSON only** on POST, so a plain HTML form on another site can't submit.
+- **No shell, no free-form commands.** Steps build fixed argument lists in Python.
+- **Inputs are paths**, absolute, existing, inside `--root`. Everything else is refused.
+- **Output is text.** Run files are served as `text/plain`; the UI escapes everything
+  from a capture or app before showing it. A strict Content-Security-Policy blocks
+  inline and remote scripts.
+- **No root.** It never captures; the Capture command playbook prints the command for
+  you to run with sudo in a terminal.
+- **VirusTotal key** comes only from the server's environment.
+- **Private output.** Run folders are mode 700, files 600.
+
+The test suite checks each of these (`tests/test_dashboard.py`).

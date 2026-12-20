@@ -1,0 +1,7 @@
+@title native binaries: byte offsets you can decompile
+$ python3 scripts/requests_from_pcap.py cases/capture.pcapng --only-data > requests.jsonl
+$ python3 scripts/match_source.py requests.jsonl cases/native --top 2 --format markdown | sed -n '/frame 21/,/frame 43/p'
+# The offset is real: that's where the string sits in the file
+$ tail -c +$((0x20b8 + 1)) cases/native/beacon | head -c 11; echo
+# Next: rea decompile cases/native/beacon --file-offset=0x20b8 --provider ghidra
+@pause 2

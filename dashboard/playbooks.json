@@ -1,0 +1,490 @@
+{
+  "_comment": "Named combinations of RE Toolkit steps. Add your own: give it an id, a name, a description, what it needs, and a list of steps. Step types: doctor, requests, unpack, match, hunt, yara (rules: names from rules/yara, [] for none, omit for all; hunt: true adds the generated hunt rule), vt (live: true for real lookups), rea, graphify, report, trace (vt: true, capa: true, mobile: true), capture_cmd, llm (dry_run: true writes the prompts without sending), mitre (mobile: true adds ATT&CK Mobile), maltego, capa (max: N binaries, default 3), symbols (PDBs for PE files from the symbol server). Mark a step optional: true to skip it when its inputs are missing. The server checks this file at start-up and refuses unknown step types or rule sets.",
+  "playbooks": [
+    {
+      "id": "full-trace",
+      "name": "Full trace",
+      "group": "Core",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "Everything, end to end: unpack, what left, REA cross-check, file:line candidates, hunt rule, YARA, VirusTotal plan, report.",
+      "steps": [
+        {
+          "type": "trace",
+          "label": "trace.sh"
+        }
+      ]
+    },
+    {
+      "id": "quick-triage",
+      "name": "Quick egress triage",
+      "group": "Core",
+      "needs": [
+        "capture"
+      ],
+      "description": "Just the capture: which requests carry data, to which hosts, with which field names. Cross-checked by REA.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "rea",
+          "label": "REA cross-check",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "find-the-code",
+      "name": "Find the code",
+      "group": "Core",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "Capture plus app: point every data-carrying request at its most likely file:line or binary offset.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "match",
+          "label": "Match requests to code"
+        },
+        {
+          "type": "report",
+          "label": "Report"
+        }
+      ]
+    },
+    {
+      "id": "before-you-capture",
+      "name": "Before you capture",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "Which TLS library does the app carry, so which ecapture module (tls, gnutls, nss, gotls) to use, and is anything packed.",
+      "steps": [
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "yara",
+          "label": "TLS libraries and packers",
+          "rules": [
+            "tls_libraries",
+            "packers"
+          ]
+        },
+        {
+          "type": "capture_cmd",
+          "label": "Capture command"
+        }
+      ]
+    },
+    {
+      "id": "package-deep-dive",
+      "name": "Package deep dive",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "Open every container in the app (APK, IPA, JAR, deb, rpm, asar, AppImage, 7z...) and run every YARA rule set over what's inside.",
+      "steps": [
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "yara",
+          "label": "All YARA rule sets"
+        },
+        {
+          "type": "vt",
+          "label": "VirusTotal plan (dry run)"
+        }
+      ]
+    },
+    {
+      "id": "secrets-and-pinning",
+      "name": "Secrets and pinning sweep",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "Credentials compiled into the app, and whether it pins certificates (why a proxy fails and ecapture doesn't).",
+      "steps": [
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "yara",
+          "label": "Secrets and pinning",
+          "rules": [
+            "embedded_secrets",
+            "cert_pinning"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sdk-inventory",
+      "name": "Third-party SDK inventory",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "Analytics, attribution, ads and crash SDKs bundled in the app, by the endpoints they report to.",
+      "steps": [
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "yara",
+          "label": "SDK endpoints",
+          "rules": [
+            "analytics_sdks"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "code-graph",
+      "name": "Code graph (graphify)",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "Map a source folder into a graphify knowledge graph (local AST, no LLM). Runs on a copy; your tree isn't touched.",
+      "steps": [
+        {
+          "type": "graphify",
+          "label": "graphify extract --code-only"
+        }
+      ]
+    },
+    {
+      "id": "model-review",
+      "name": "Model review",
+      "group": "AI assist",
+      "needs": [
+        "capture",
+        "app",
+        "model"
+      ],
+      "description": "Find the code, then have the configured model (local by default) judge each candidate: confirmed / likely / unlikely, function, trigger, where each field comes from. An opinion, labelled as one.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "match",
+          "label": "Match requests to code"
+        },
+        {
+          "type": "llm",
+          "label": "Model review"
+        },
+        {
+          "type": "report",
+          "label": "Report"
+        }
+      ]
+    },
+    {
+      "id": "model-review-preview",
+      "name": "Model review: preview prompts",
+      "group": "AI assist",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "Write the exact prompts the model would get (llm_prompts.jsonl), with secrets redacted. Nothing is sent.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "match",
+          "label": "Match requests to code"
+        },
+        {
+          "type": "llm",
+          "label": "Write prompts",
+          "dry_run": true
+        }
+      ]
+    },
+    {
+      "id": "hunt-rule",
+      "name": "Build a hunt rule",
+      "group": "Threat hunting",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "Turn the endpoints this app talked to into a YARA rule, then test it on the app.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "hunt",
+          "label": "Generate hunt.yar"
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "yara",
+          "label": "Test the hunt rule",
+          "rules": [],
+          "hunt": true
+        }
+      ]
+    },
+    {
+      "id": "vt-plan",
+      "name": "VirusTotal plan",
+      "group": "Threat intel",
+      "needs": [
+        "capture or app or hashes"
+      ],
+      "description": "What would be looked up and what it costs in API quota. Nothing is sent.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left",
+          "optional": true
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages",
+          "optional": true
+        },
+        {
+          "type": "vt",
+          "label": "VirusTotal dry run"
+        }
+      ]
+    },
+    {
+      "id": "vt-live",
+      "name": "VirusTotal lookup",
+      "group": "Threat intel",
+      "needs": [
+        "capture or app or hashes",
+        "VT_API_KEY"
+      ],
+      "description": "Real lookups (hash, domain, IP). Lookup only, nothing uploaded. Needs VT_API_KEY in the server's environment.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left",
+          "optional": true
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages",
+          "optional": true
+        },
+        {
+          "type": "vt",
+          "label": "VirusTotal lookups",
+          "live": true
+        }
+      ]
+    },
+    {
+      "id": "preflight",
+      "name": "Host check",
+      "group": "Setup",
+      "needs": [],
+      "description": "scripts/doctor.sh: what's installed, what's missing, and whether this host can capture.",
+      "steps": [
+        {
+          "type": "doctor",
+          "label": "doctor.sh"
+        }
+      ]
+    },
+    {
+      "id": "capture-cmd",
+      "name": "Capture command",
+      "group": "Setup",
+      "needs": [],
+      "description": "Prints the exact ecapture command for a terminal (optionally for one PID). The dashboard never captures: that needs root.",
+      "steps": [
+        {
+          "type": "capture_cmd",
+          "label": "capture.sh --dry-run"
+        }
+      ]
+    },
+    {
+      "id": "attack-map",
+      "name": "ATT&CK + ATLAS map",
+      "group": "Intel",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "What left, which code, YARA, then every finding mapped to MITRE ATT&CK and ATLAS with an ATT&CK Navigator layer (attack-enterprise.json).",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages",
+          "optional": true
+        },
+        {
+          "type": "match",
+          "label": "Find the code"
+        },
+        {
+          "type": "hunt",
+          "label": "Hunt rule"
+        },
+        {
+          "type": "yara",
+          "label": "YARA + hunt rule",
+          "hunt": true
+        },
+        {
+          "type": "mitre",
+          "label": "ATT&CK / ATLAS"
+        },
+        {
+          "type": "report",
+          "label": "Report"
+        }
+      ]
+    },
+    {
+      "id": "maltego-export",
+      "name": "Maltego export",
+      "group": "Intel",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "Code location -> URL -> domain -> IP as maltego.csv, for Maltego's Import Graph - 3rd Party Table.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "What left"
+        },
+        {
+          "type": "unpack",
+          "label": "Open packages",
+          "optional": true
+        },
+        {
+          "type": "match",
+          "label": "Find the code"
+        },
+        {
+          "type": "maltego",
+          "label": "maltego.csv"
+        }
+      ]
+    },
+    {
+      "id": "binary-triage",
+      "name": "Binary triage",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "No capture needed: open packages, TLS library / packer / secrets YARA, capa capabilities (ATT&CK-mapped), MITRE map. capa takes a minute or two per binary.",
+      "steps": [
+        {
+          "type": "unpack",
+          "label": "Open packages"
+        },
+        {
+          "type": "yara",
+          "label": "TLS library, packers, secrets",
+          "rules": [
+            "tls_libraries",
+            "packers",
+            "embedded_secrets"
+          ]
+        },
+        {
+          "type": "capa",
+          "label": "capa (up to 3 binaries)",
+          "max": 3
+        },
+        {
+          "type": "mitre",
+          "label": "ATT&CK map"
+        }
+      ]
+    },
+    {
+      "id": "windows-symbols",
+      "name": "Windows symbols (PDB)",
+      "group": "Reverse engineering",
+      "needs": [
+        "app"
+      ],
+      "description": "Matching PDBs for every PE file in the app (EXE, DLL, SYS) from Microsoft's symbol server, verified by GUID and age, cached for Ghidra / WinDbg.",
+      "steps": [
+        {
+          "type": "unpack",
+          "label": "Open packages",
+          "optional": true
+        },
+        {
+          "type": "symbols",
+          "label": "fetch_pdb.py"
+        }
+      ]
+    },
+    {
+      "id": "full-trace-deep",
+      "name": "Full trace + capa",
+      "group": "Core",
+      "needs": [
+        "capture",
+        "app"
+      ],
+      "description": "Full trace plus capa on the binaries tied to a request (slower; ATT&CK from capa lands in the MITRE map).",
+      "steps": [
+        {
+          "type": "trace",
+          "label": "trace.sh --capa",
+          "capa": true
+        }
+      ]
+    }
+  ]
+}

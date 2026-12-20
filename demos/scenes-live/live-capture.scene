@@ -1,0 +1,11 @@
+@title live capture: ecapture on Ubuntu 26.04 (WSL2), no CA, no proxy
+# A local HTTPS service, and a client (curl) using the system OpenSSL
+$ grep PRETTY_NAME /etc/os-release; uname -r; ecapture --version | head -1
+$ FIXTURE_KEY=key.pem FIXTURE_CERT=cert.pem DEMO_PORT=9443 setsid node cases/fixture_server.js > /dev/null 2>&1 < /dev/null & sleep 1; echo "service up on :9443"
+# Capture for 12 seconds while the client sends telemetry (run as root)
+$ bash scripts/capture.sh --duration 12 -i lo --filter 'tcp port 9443' --out caps & sleep 5; curl -sk --http2 --resolve telemetry.demo.test:9443:127.0.0.1 https://telemetry.demo.test:9443/v1/collect -H 'content-type: application/json' -H 'x-sdk-version: 4.2.0' -d '{"device_id":"dev-live","install_id":"inst-live","events":[]}'; echo; wait
+# The pcapng holds encrypted packets + keys: decrypt and list what left
+$ python3 scripts/requests_from_pcap.py caps/*/capture.pcapng --summary
+$ bash scripts/trace.sh --pcap caps/*/capture.pcapng --app cases/demo-app --out live-trace 2>&1 | sed -n '/\[2\]/,/\[4\]/p'
+$ pkill -f "[f]ixture_server.js"; echo "service stopped"
+@pause 2

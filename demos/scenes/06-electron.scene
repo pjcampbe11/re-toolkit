@@ -1,0 +1,6 @@
+@title Electron: app.asar and source maps
+# match_source.py reads app.asar directly, and follows source maps back to the original lines
+$ python3 scripts/requests_from_pcap.py cases/capture.pcapng --only-data > requests.jsonl
+$ python3 scripts/match_source.py requests.jsonl cases/electron --top 4 --format markdown | sed -n '/frame 21/,/frame 43/p'
+# bundle.js is minified (one long line). The map puts the hit on telemetry.js:31
+@pause 2

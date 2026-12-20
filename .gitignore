@@ -1,0 +1,36 @@
+# Captures and their outputs hold every token and personal field an app sent.
+# They never belong in git.
+captures/
+runs/
+trace-*/
+*.pcap
+*.pcapng
+*.keys
+*.keylog
+!tests/fixtures/demo_tls_dsb.pcapng
+
+# VirusTotal cache and any local key files
+.vt-cache/
+.env
+*.key
+
+# Tool output
+graphify-out/
+dist/
+ecapture-src/
+diff/
+fuzz/
+stacks/
+mem/
+vol/
+re-tools/
+*.core
+core.[0-9]*
+*.gif.part
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+HANDOFF-DELTA.md

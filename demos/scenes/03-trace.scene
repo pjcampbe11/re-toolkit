@@ -1,0 +1,7 @@
+@title trace.sh: capture + app in, report out
+$ bash scripts/trace.sh --pcap cases/capture.pcapng --app cases/demo-app --out trace
+@pause 2
+@clear
+# report.md: one section per request that carried data
+$ sed -n '/### frame 21/,/### frame 43/p' trace/report.md
+@pause 3

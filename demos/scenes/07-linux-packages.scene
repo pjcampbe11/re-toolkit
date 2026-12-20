@@ -1,0 +1,7 @@
+@title Linux packages: deb, rpm, AppImage
+$ ls cases/linux
+# unpack.py opens all three (the AppImage is read, never run)
+$ python3 scripts/unpack.py cases/linux --out pkgs
+# trace.sh does the unpacking itself: point --app at the packages
+$ bash scripts/trace.sh --pcap cases/capture.pcapng --app cases/linux --out trace-pkg --no-rea 2>&1 | sed -n '/\[3\]/,/\[4\]/p'
+@pause 2

@@ -1,0 +1,7 @@
+@title Android APK: native library inside the package
+$ python3 scripts/unpack.py cases/android/demo.apk --out apk
+$ python3 scripts/requests_from_pcap.py cases/capture.pcapng --only-data > requests.jsonl
+# Which code in the APK sent POST /v1/collect?
+$ python3 scripts/match_source.py requests.jsonl apk --no-expand --format markdown | sed -n '/frame 21/,/frame 43/p'
+# A byte offset inside lib/x86_64/libnet.so: hand it to Ghidra/IDA/Hopper via REA
+@pause 2

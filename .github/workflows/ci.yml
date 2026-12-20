@@ -1,0 +1,187 @@
+name: CI
+
+# Three jobs, each on Ubuntu 24.04 and 26.04 where it matters:
+#   test     every script, every file format, the dashboard, docs and diagrams
+#   re       the RE + patch-diff workbench on a real Ghidra/JDK install (capa, ghidriff...)
+#   capture  a REAL ecapture capture (eBPF, root) decrypted and parsed end to end
+#   llm      the model review against a real local model (Ollama, small model)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q \
+            tshark yara 7zip squashfs-tools rpm2cpio zstd util-linux shellcheck gcc libssl-dev golang-go \
+            python3 python3-pytest pipx
+          tshark --version | head -1
+          python3 --version
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: REA, graphify, pytest
+        run: |
+          npm install -g rea-agents@7.1.0
+          pipx install graphifyy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # Browser test of the dashboard uses the runner's Chrome; skips cleanly if absent.
+          python3 -m pip install --user --break-system-packages playwright \
+            || echo "playwright unavailable: the dashboard browser test will skip"
+          rea --version
+          "$HOME/.local/bin/graphify" --version
+
+      - name: Doctor (analysis checks)
+        run: bash scripts/doctor.sh --analysis
+
+      - name: Tests
+        run: python3 -m pytest tests -q -rs
+
+  re:
+    # The reverse-engineering + patch-diffing workbench on a real Ghidra/JDK install.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark yara 7zip squashfs-tools             rpm2cpio zstd util-linux gdb binutils python3-pytest pipx
+      - name: RE workbench (Ghidra, capa, FLOSS, ghidriff, Volatility, symbols)
+        run: |
+          sudo bash scripts/setup_re.sh --yes --only base,ghidra,capa,floss,memory,diff
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+      - name: RE + patch-diff + memory + MITRE tests
+        run: |
+          # shellcheck disable=SC1091
+          source /etc/profile.d/re-toolkit.sh
+          python3 -m pytest tests/test_patchdiff.py tests/test_fetch_pdb.py tests/test_mitre.py             tests/test_rea_ghidra.py tests/test_fuzz_harness.py tests/test_tls_stacks.py tests/test_memory.py -q -rs
+      - name: Real patch diff (ghidriff on a security update)
+        run: |
+          # shellcheck disable=SC1091
+          source /etc/profile.d/re-toolkit.sh
+          sudo apt-get install -y -q libexpat1 || true
+          bash scripts/patchdiff.sh --apt libexpat1 --path "/usr/lib/x86_64-linux-gnu/libexpat.so.1*" --out diff             && sed -n '1,20p' diff/patchdiff.md || echo "patch diff needs two archive versions; skipped"
+
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark yara curl openssl \
+            git make clang llvm libelf-dev libpcap-dev flex bison golang-go
+          sudo apt-get install -y -q bpftool || sudo apt-get install -y -q linux-tools-common
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build ecapture (scripts/build_ecapture.sh)
+        run: |
+          bash scripts/build_ecapture.sh
+          sudo install -m 0755 ecapture-src/bin/ecapture /usr/local/bin/ecapture
+
+      - name: Doctor as root (bpf syscall for real)
+        run: sudo bash scripts/doctor.sh || true
+
+      - name: Live capture of curl (OpenSSL) traffic
+        run: |
+          set -x
+          W=$(mktemp -d)
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=demo.test" \
+            -keyout "$W/key.pem" -out "$W/cert.pem" 2>/dev/null
+          FIXTURE_KEY="$W/key.pem" FIXTURE_CERT="$W/cert.pem" DEMO_PORT=9443 \
+            node tests/fixtures/fixture_server.js > "$W/srv.log" 2>&1 &
+          sleep 1
+          sudo ecapture tls -m pcapng -i lo -w "$W/capture.pcapng" 'tcp port 9443' 2>&1 | tee "$W/ecap.log" > /dev/null &
+          sleep 8
+          curl -sk --noproxy '*' --http1.1 --resolve telemetry.demo.test:9443:127.0.0.1 \
+            https://telemetry.demo.test:9443/v1/collect -H 'content-type: application/json' \
+            -H 'x-sdk-version: 4.2.0' -d '{"device_id":"d","install_id":"i","events":[]}'
+          curl -sk --noproxy '*' --http2 --resolve cfg.demo.test:9443:127.0.0.1 \
+            "https://cfg.demo.test:9443/config?app_version=1&locale=en"
+          sleep 3
+          sudo pkill -INT -f 'ecapture tls' ; sleep 3
+          tail -20 "$W/ecap.log"
+          sudo chmod a+r "$W/capture.pcapng"
+          python3 scripts/requests_from_pcap.py "$W/capture.pcapng" --summary
+          python3 scripts/requests_from_pcap.py "$W/capture.pcapng" > "$W/requests.jsonl"
+          python3 - "$W/requests.jsonl" <<'PY'
+          import json, sys
+          rows = [json.loads(l) for l in open(sys.argv[1])]
+          tele = [r for r in rows if r["path"] == "/v1/collect"]
+          cfg = [r for r in rows if r["path"] == "/config"]
+          assert tele and tele[0]["body_keys"] == ["device_id", "events", "install_id"], rows
+          assert cfg and cfg[0]["query_params"] == ["app_version", "locale"] and cfg[0]["proto"] == "http2", rows
+          print("live capture decrypted and parsed")
+          PY
+
+  llm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System packages
+        run: |
+          echo 'wireshark-common wireshark-common/install-setuid boolean false' | sudo debconf-set-selections
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q tshark yara
+
+      - name: Ollama with a small model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama pull qwen2.5:0.5b
+
+      - name: trace.sh --llm against the real local model
+        env:
+          RE_TOOLKIT_LLM_PROVIDER: ollama
+          RE_TOOLKIT_LLM_MODEL: qwen2.5:0.5b
+        run: |
+          bash scripts/trace.sh --pcap tests/fixtures/demo_tls_dsb.pcapng --app tests/fixtures/demo-app \
+            --out trace --no-rea --llm
+          python3 - <<'PY'
+          import json
+          r = json.load(open("trace/llm_review.json"))
+          assert r["local"] and len(r["results"]) == 3, r
+          for x in r["results"]:
+              assert "error" not in x, x
+              assert x["answer"]["verdict"] in ("confirmed", "likely", "unlikely", "unknown"), x
+          parsed = sum(x["answer"].get("parsed", False) for x in r["results"])
+          print(f"{parsed}/3 replies parsed as schema JSON")
+          assert parsed == 3, r
+          PY
+          sed -n '/## Model review/,/## Cross-check/p' trace/report.md
