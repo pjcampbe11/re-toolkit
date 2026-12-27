@@ -155,6 +155,7 @@ PLAYBOOK_INPUTS = {
     "windows-symbols": {"apps": [str(FIX / "pe" / "demo.dll")]},
     # /usr/bin/true is a real x86-64 ELF capa can analyze in seconds.
     "binary-triage": {"apps": ["/usr/bin/true"]},
+    "web-trace": {"capture": str(FIX / "web-case" / "upstream.pcap")},
 }
 DEFAULT_INPUTS = {"capture": str(FIX / "demo_tls_dsb.pcapng"),
                   "apps": [str(FIX / "demo-app"), str(FIX / "archives" / "sample.apk")], "pid": "4242"}
@@ -171,6 +172,9 @@ EXPECTED_FILES = {
     "vt-plan": {"vt_plan.json"},
     "preflight": set(),
     "capture-cmd": set(),
+    "web-capture-cmd": set(),
+    "web-trace": {"capture.pcapng", "assets-index.json", "browser-traffic.txt", "trace/report.md",
+                  "trace/matches.json"},
     "model-review-preview": {"llm_prompts.jsonl"},
     "attack-map": {"mitre.md", "mitre.json", "attack-enterprise.json", "report.md"},
     "maltego-export": {"maltego.csv"},
@@ -200,6 +204,11 @@ def test_playbook_runs_clean(server, playbook):
     assert EXPECTED_FILES[playbook] <= names, names
     if playbook == "capture-cmd":
         assert "--pid 4242" in data["text"] and "never captures" in data["text"]
+    if playbook == "web-capture-cmd":
+        assert "tunnel_proxy.py" in data["text"] and "-SshTunnel" in data["text"]
+    if playbook == "web-trace":
+        _, matches = call(server, f"/api/runs/{run['id']}/file?name=trace/matches.json")
+        assert "static/app.js" in json.dumps(matches)
     if playbook == "hunt-rule":
         _, yara = call(server, f"/api/runs/{run['id']}/file?name=yara.txt")
         assert "REToolkit_telemetry_demo_test" in yara

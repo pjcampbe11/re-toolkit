@@ -116,9 +116,10 @@ optional piece is missing.
 ## WSL2
 
 Works, with one limit that matters: **ecapture in WSL2 sees programs running inside the
-WSL Linux VM, not Windows programs.** To trace a Windows app, capture it some other way
-(a HAR export from its browser or proxy, or SSLKEYLOGFILE plus a capture) and analyse
-that HAR or pcap here.
+WSL Linux VM, not Windows programs.** For Windows browsers and proxy-aware programs,
+`scripts/capture_web.sh` in WSL plus `windows\capture-web.ps1` on Windows route the
+traffic through WSL and capture it there ([web-capture.md](web-capture.md)). For other
+Windows programs, hook the TLS call on Windows ([windows.md](windows.md)).
 
 Steps:
 

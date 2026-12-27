@@ -12,6 +12,7 @@ What it gets done for you:
 - **Name the responsible code.** The `file:line` in source or the function in a compiled binary, then proof from the live call stack.
 - **Turn findings into detections.** YARA and hunt rules for the same endpoints across other builds and hosts, an ATT&CK/ATLAS layer, a Maltego graph.
 - **Go deeper when it matters.** Decompile it, read it from memory, diff a security patch to find the fix, fuzz the parser you found.
+- **Websites and Windows programs too.** Browse a site in Chrome on Windows (or run a Windows program) and capture it on Linux, whether you're on WSL2, SSH'd into a cloud VM or in a container. Two commands, no CA, no root, and each request traced to the script line that sent it.
 - **Work on the machine in front of you.** One command sets it up on a laptop, WSL2, a cloud VM or a container, and every step is tested in CI.
 
 How you use it: capture, run `trace.sh`, read `trace/report.md`, follow the code. The [walkthrough](docs/walkthrough.md) runs it start to finish on a real example.
@@ -37,6 +38,7 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
 - [Install anywhere](#install-anywhere)
 - [Usage](#usage)
   - [Capture and trace](#capture-and-trace)
+  - [Websites and Windows browsers, however you connect](#websites-and-windows-browsers-however-you-connect)
   - [Who called the TLS write](#who-called-the-tls-write)
   - [From an offset to the function](#from-an-offset-to-the-function)
   - [Capabilities, strings, packers, symbols](#capabilities-strings-packers-symbols)
@@ -54,7 +56,7 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
 - [Sources](#sources)
 - [License](#license)
 
-Deeper docs: [Walkthrough (start to finish)](docs/walkthrough.md) · [Windows programs](docs/windows.md) · [Field guide (command-first)](docs/field-guide.md) · [Setup](docs/setup.md) · [Reverse engineering](docs/reverse-engineering.md) · [Patch diffing](docs/patch-diffing.md) · [Memory](docs/memory.md) · [Integrations: MITRE/Maltego/Sysmon/Frida](docs/integrations.md) · [Fuzzing](docs/fuzzing.md) · [File formats](docs/file-formats.md) · [VirusTotal](docs/virustotal.md) · [Model review](docs/llm.md) · [Dashboard](docs/dashboard.md) · [Codex prompt](prompts/codex-trace.md)
+Deeper docs: [Walkthrough (start to finish)](docs/walkthrough.md) · [Websites and Windows browsers](docs/web-capture.md) · [Windows programs](docs/windows.md) · [Field guide (command-first)](docs/field-guide.md) · [Setup](docs/setup.md) · [Reverse engineering](docs/reverse-engineering.md) · [Patch diffing](docs/patch-diffing.md) · [Memory](docs/memory.md) · [Integrations: MITRE/Maltego/Sysmon/Frida](docs/integrations.md) · [Fuzzing](docs/fuzzing.md) · [File formats](docs/file-formats.md) · [VirusTotal](docs/virustotal.md) · [Model review](docs/llm.md) · [Dashboard](docs/dashboard.md) · [Codex prompt](prompts/codex-trace.md)
 
 ## Use cases
 
@@ -62,6 +64,9 @@ Each one is a real job, the commands that do it, and what you end up with. Run t
 
 **Privacy check before you roll out an app.** Find out what personal data the app sends, to whom, and which code sends it, before it reaches your users.
 `capture.sh` while you use the app, then `trace.sh`. You get every request with its field names (`device_id`, `locale`, `email`...), the host it went to, and the `file:line` that built it, ready for a data-protection review.
+
+**What does this website send, and which script sends it?** A web app your company is about to adopt, a vendor portal, your own site's third-party tags. Find every request the page makes, with its fields, and the line of JavaScript behind each.
+`capture_web.sh` on Linux, `capture-web.ps1` on Windows to browse the site in Chrome, then `trace_web.sh`. You get the page's requests separated from the browser's own, the site's code pulled out of the capture, and `file:line` for each request. It works over WSL2, SSH, a cloud VM or a container: [docs/web-capture.md](docs/web-capture.md).
 
 **Vendor or third-party software review.** A monitoring agent, an SDK or a desktop client is "phoning home". Find out what it sends and how often.
 Same capture and trace, plus `yara -r rules/yara/analytics_sdks.yar ./app` to name the analytics, attribution and crash SDKs bundled inside. You get evidence to take back to the vendor, or to block specific hosts without breaking the product.
@@ -174,6 +179,30 @@ python3 scripts/requests_from_pcap.py session.har --summary --only-data
 ```
 
 ![what left: pcapng and HAR](docs/demos/04-what-left.gif)
+
+### Websites and Windows browsers, however you connect
+
+eBPF sees programs on the Linux box. A browser on Windows (next to WSL2, or on the laptop you SSH from) never sends a packet through it, so the toolkit routes the browser through it instead. A pass-through proxy on Linux records every TLS stream straight into a pcap (no CA, nothing decrypted in the middle, no root, nothing dropped), and Chrome writes its own TLS keys for decrypting it later.
+
+![Browse on Windows, capture and trace on Linux](docs/images/web-capture.svg)
+
+```bash
+bash scripts/capture_web.sh --case ~/cases/web1                  # Linux: the recording proxy
+```
+
+```powershell
+# Windows, one line for how you reach the Linux box:
+.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://site -SendTo wsl:~/cases/web1 -RunTrace          # WSL2
+.\windows\capture-web.ps1 -SshTunnel you@server -Url https://site -SendTo you@server:cases/web1 -RunTrace      # SSH / cloud VM
+.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://site -SendTo C:\cases\web1                       # container (-p 127.0.0.1:8080:8080)
+.\windows\capture-web.ps1 -Capture local -Url https://site                                                    # no Linux box yet
+```
+
+A Chrome window opens with a fresh private profile: browse, close it, and `-RunTrace` prints the requests the page sent and the line of the site's JavaScript behind each. `trace_web.sh` pulls the site's scripts out of the decrypted capture to search, keeps the browser's own background requests in a separate list, and hands the rest to `trace.sh`. `-Headless` runs with no window (over an SSH session into Windows, or in automation), and `-App` does the same for any Windows program that honours proxy variables and writes a key log (Node.js, Python, Chromium/Electron).
+
+> **Tip.** Read the rows that carry data first, and look at hosts that aren't the site you opened: those were sent by something the page loaded (analytics, ads, fonts), and the matched `file:line` says which script. Minified bundles all match on line 1; if the page referenced a source map, `assets-index.json` lists it, and dropping that `.map` into `assets/` turns the hit into the original `src/...` file and line.
+
+Every setup above was run live on Windows 11; the details, the output and troubleshooting are in [docs/web-capture.md](docs/web-capture.md).
 
 ### Who called the TLS write
 
@@ -334,11 +363,11 @@ Pick a capture and an app, press a playbook, watch it run, read the results in t
 
 | Group | Playbooks |
 | --- | --- |
-| Core | Full trace · Quick triage · Find the code · Full trace + capa |
+| Core | Full trace · Web trace (browser case) · Quick triage · Find the code · Full trace + capa |
 | Reverse engineering | Package deep dive · Secrets and pinning · SDK inventory · Code graph · Binary triage · Windows symbols |
 | Intel | ATT&CK + ATLAS map · Maltego export · VirusTotal plan / live |
 | AI assist | Model review · Preview prompts |
-| Setup | Host check · Capture command |
+| Setup | Host check · Capture command · Browser capture commands |
 
 Local-only, token-protected, no shell. Add your own combinations in `dashboard/playbooks.json`: [docs/dashboard.md](docs/dashboard.md).
 
@@ -361,6 +390,8 @@ Then open the printed `http://127.0.0.1:8765/?token=...` on your laptop. The tun
 
 **In a container.** Start it with `--host 0.0.0.0` (allowed only inside a container) and publish it to loopback: `docker run -p 127.0.0.1:8765:8765 ...`.
 
+The same forwards work for **capturing a browser on your laptop** through the box: see [Websites and Windows browsers](#websites-and-windows-browsers-however-you-connect) (`capture-web.ps1 -SshTunnel` opens its own forward to the capture proxy, next to this one).
+
 If WSL2 ever refuses the connection, localhost forwarding has been turned off: put `localhostForwarding=true` under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown` and start Ubuntu again.
 
 ## Platforms
@@ -371,21 +402,21 @@ Capture needs Linux (eBPF); the analysis half runs anywhere, and Frida reaches W
 | --- | --- |
 | Ubuntu 26.04 LTS | Supported. CI runs the suite and a live capture; verified on a real WSL2 install |
 | Ubuntu 24.04 LTS | Supported. CI runs the suite and a live capture |
-| WSL2 (Ubuntu 24.04/26.04) | Supported: captures programs inside WSL, not Windows programs (use Frida or Sysmon for those). [docs/setup.md#wsl2](docs/setup.md#wsl2) |
-| Cloud VM | `deploy/cloud-init.yaml`; dashboard behind an SSH tunnel |
-| Containers | Analysis profile (no eBPF capture). `deploy/Dockerfile` |
-| Windows | The hook step runs on Windows (Frida, x64dbg, WinDbg; verified on Windows 11 against `curl.exe`/SChannel), the analysis on Linux or WSL2. [docs/windows.md](docs/windows.md) |
+| WSL2 (Ubuntu 24.04/26.04) | Supported. eBPF captures programs inside WSL; Windows browsers and proxy-aware programs are captured through `capture_web.sh` ([docs/web-capture.md](docs/web-capture.md)), and other Windows programs are hooked with Frida or a debugger ([docs/windows.md](docs/windows.md)) |
+| Cloud VM | `deploy/cloud-init.yaml`; dashboard and browser capture through SSH tunnels |
+| Containers | Analysis profile (no eBPF capture); browser capture works with no extra capabilities. `deploy/Dockerfile` |
+| Windows | Browsers and proxy-aware programs: `windows/capture-web.ps1` (Chrome/Edge, Node.js, Electron; verified on Windows 11 over WSL2, SSH, a container and on its own). Other programs: the hook step runs on Windows (Frida, x64dbg, WinDbg; verified against `curl.exe`/SChannel). Analysis on Linux or WSL2. [docs/web-capture.md](docs/web-capture.md) · [docs/windows.md](docs/windows.md) |
 | macOS / Android / iOS | Via Frida, for the hook step; analysis on Linux |
 
 ## Testing and what was verified
 
 ```bash
-python3 -m pytest tests -q        # 195+ tests
+python3 -m pytest tests -q        # 225+ tests
 ```
 
 ![the test suite](docs/demos/13-tests.gif)
 
-The suite covers decryption and parsing, REA agreement, code matching (ELF/Go offsets byte for byte, source maps), every file format (nested, with traversal/symlink/zip-bomb refused), YARA, VirusTotal (fake API), the model review (fake Ollama/OpenAI/Anthropic), the dashboard (token, Host header, path roots), the MITRE mapping (every ID real and current), patch-diff ranking and signatures, the fuzz harness (compiles and runs), the TLS-stack tools (the parser on gdb, bpftrace, Frida, x64dbg and WinDbg logs, including real ones recorded on Windows; PE `.pdata` and ELF `.eh_frame` function starts; the x64dbg script against a stand-in for its client; Frida live against curl), PDB fetching (CodeView + MSF parsing, GUID/age match), memory scan/dump/hunt, shellcheck, and every doc link.
+The suite covers decryption and parsing, REA agreement, code matching (ELF/Go offsets byte for byte, source maps), every file format (nested, with traversal/symlink/zip-bomb refused), YARA, VirusTotal (fake API), the model review (fake Ollama/OpenAI/Anthropic), the dashboard (token, Host header, path roots), the MITRE mapping (every ID real and current), patch-diff ranking and signatures, the fuzz harness (compiles and runs), the TLS-stack tools (the parser on gdb, bpftrace, Frida, x64dbg and WinDbg logs, including real ones recorded on Windows; PE `.pdata` and ELF `.eh_frame` function starts; the x64dbg script against a stand-in for its client; Frida live against curl), PDB fetching (CodeView + MSF parsing, GUID/age match), memory scan/dump/hunt, browser capture (the recording proxy over CONNECT and SOCKS5, a 1.3 MB download that must come out of the pcap byte-identical, IPv6 packets, page/browser classification, asset extraction, `trace_web.sh` on a recorded case, and a PowerShell parse of `capture-web.ps1`), shellcheck, and every doc link.
 
 Beyond the unit tests, the whole kit was installed and run on a **real Ubuntu 26.04.1 machine under WSL2** (kernel 6.18):
 
@@ -394,6 +425,7 @@ Beyond the unit tests, the whole kit was installed and run on a **real Ubuntu 26
 - The RE workbench installed and ran on real binaries: **capa** and **FLOSS** on `/usr/bin/curl` and Windows `curl.exe`; **fetch_pdb.py** downloaded verified PDBs for `kernel32.dll`, `ntdll.dll`, `winhttp.dll`, `notepad.exe` from Microsoft's symbol server; **REA's Ghidra provider** (Ghidra 12.2, JDK 25) decompiled real functions; **tls_stacks.sh** caught curl's `SSL_write` caller and the offset landed exactly after the `call SSL_write@plt`.
 - **Patch diffing** ran end to end on a real security update, **libexpat1 2.7.4-1 → 2.7.4-1ubuntu0.5**: ghidriff reported 2 added and 54 modified functions, the shortlist ranked the real fix function first with its added bounds checks, and the generated YARA signature matched the patched build and not the vulnerable one.
 - On Windows 11, against Windows' own `curl.exe` (SChannel): **Frida** (`frida/tls_hooks.js`, Frida 17), **x64dbg** (`x64dbg_tls_stacks.py` with x64dbg Automate) and **WinDbg** (`windbg_tls_stacks.js` in cdb) all caught the send and named the same caller; `tls_stacks.py --binaries` found its function start in `.pdata`, which matches WinDbg's Microsoft symbols and the disassembly, and **REA's Ghidra provider** decompiled that function from the PE by file offset. The three logs are test fixtures, and the Frida script also runs live against curl in CI.
+- **Browser capture** on the same Windows 11 PC (Chrome/Edge 159, Windows PowerShell 5.1): through WSL2, through an SSH login (port forward, and `ssh -D`), through a Docker container with `--cap-drop ALL`, and with no Linux box (`-Capture local`, over IPv6). Each one delivered `keys.log` to the right place, decrypted, pulled the site's scripts out byte-exact and traced the page's requests; `-RunTrace` ran the trace over SSH. A Node.js program run with `-App` was traced to its source line.
 
 Not re-tested per release: IDA/Hopper engines (commands follow REA's docs), live VirusTotal and the hosted OpenAI/Anthropic APIs (no keys; formats follow the providers' docs and are checked against fakes), the Windows debugger scripts (they need Windows; their recorded logs and a stand-in for the x64dbg client are tested), and Frida on Android/iOS devices.
 

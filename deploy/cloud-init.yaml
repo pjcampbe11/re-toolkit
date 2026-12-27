@@ -15,7 +15,7 @@
 
 write_files:
   - path: /etc/re-toolkit-ref
-    content: "v0.1.1\n"
+    content: "v0.2.0\n"
 
 runcmd:
   - [bash, -c, "set -e; REF=$(cat /etc/re-toolkit-ref); apt-get update -qq; apt-get install -y -qq git; git clone --depth 1 --branch \"$REF\" https://github.com/pjcampbe11/re-toolkit.git /opt/re-toolkit"]

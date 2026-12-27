@@ -24,6 +24,30 @@ sed -n '/Likely/,$p' trace/report.md
 
 Inputs other than a live capture: `--pcap x.pcap --keylog keys.log` (SSLKEYLOGFILE), or `--pcap session.har`.
 
+## A website, or a program on another machine (Windows, your laptop)
+
+```bash
+bash scripts/capture_web.sh --case ~/cases/web1          # recording pass-through proxy, 127.0.0.1:8080, no root
+```
+
+```powershell
+# on Windows, pick one; -RunTrace runs trace_web.sh on the Linux side when it's done
+.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://site -SendTo wsl:~/cases/web1 -RunTrace        # WSL2
+.\windows\capture-web.ps1 -SshTunnel you@vm -Url https://site -SendTo you@vm:cases/web1 -RunTrace          # SSH/cloud: ssh -L 18080:127.0.0.1:8080
+.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -Headless -Seconds 20 -Url https://a,https://b              # no window
+.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -App node -AppArgs agent.js -SendTo wsl:~/cases/agent       # a program
+.\windows\capture-web.ps1 -Capture local -Url https://site                                                  # no Linux box (Python on Windows)
+```
+
+```bash
+bash scripts/trace_web.sh ~/cases/web1                   # merge keys, pull the site's JS out, page-only trace
+bash scripts/trace_web.sh ~/cases/web1 --include-browser # plus the browser's own requests
+python3 scripts/web_assets.py capture.pcapng --out assets --all   # every response body, not just code
+python3 scripts/requests_from_pcap.py capture.pcapng --summary --initiator page   # Sec-Fetch/Referer/Origin
+```
+
+Details and the verified output: [web-capture.md](web-capture.md).
+
 ## Who called the TLS write (no source, no proxy)
 
 ```bash

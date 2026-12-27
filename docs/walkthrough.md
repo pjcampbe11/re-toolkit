@@ -259,6 +259,7 @@ These are branches you take only when the specific job calls for them:
 
 | You want to… | Run |
 | --- | --- |
+| Do the same for a website, or a program on Windows | `bash scripts/capture_web.sh` on Linux, `.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://site -SendTo wsl:~/cases/web1 -RunTrace` on Windows ([docs/web-capture.md](web-capture.md), every way you connect) |
 | Hunt the same endpoints across other builds or shares | `python3 scripts/yara_from_requests.py trace/requests.jsonl --only-data > hunt.yar` then `yara -r hunt.yar /srv/software` |
 | Read plaintext from memory (TLS stack can't be hooked) | `sudo bash scripts/memory.sh scan --pid 1234 --trace trace` |
 | Fuzz a parser you located | `python3 scripts/fuzz_harness.py --target parse_response --source src/proto.c --trace trace --out fuzz` |

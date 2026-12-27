@@ -67,7 +67,7 @@ fi
 # running INSIDE the WSL Linux VM. Windows apps don't go through it. Say so up front.
 if grep -qi microsoft /proc/version 2>/dev/null; then
   if [[ -n "${WSL_INTEROP:-}" || -d /run/WSL ]]; then
-    warn "wsl2" "WSL2 detected: capture sees Linux processes in WSL only, not Windows apps (docs/setup.md#wsl2)"
+    warn "wsl2" "WSL2 detected: capture sees Linux processes in WSL only, not Windows apps; for Windows browsers use capture_web.sh (docs/web-capture.md)"
   else
     warn "wsl" "WSL detected: WSL1 has no Linux kernel and can't run eBPF; convert with: wsl --set-version <distro> 2"
   fi
@@ -135,6 +135,11 @@ if have tshark; then
   tv="$(tshark --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
   if version_ge "$tv" 4.0.0; then pass "tshark" "$tv"; else fail "tshark" "$tv (need 4.x or newer)"; fi
 else fail "tshark" "missing: sudo apt install tshark"; fi
+# editcap merges a browser's key log into its capture (trace_web.sh); tcpdump is only for
+# capture_web.sh --tcpdump / --no-proxy (the default recording proxy needs neither root nor it).
+if have editcap; then pass "editcap" "present (trace_web.sh)"; else fail "editcap" "missing (ships with tshark/wireshark-common)"; fi
+if have tcpdump; then pass "tcpdump" "present (capture_web.sh --tcpdump / --no-proxy)"
+else warn "tcpdump" "missing: only needed for capture_web.sh --tcpdump/--no-proxy (sudo apt install tcpdump)"; fi
 if have capinfos; then pass "capinfos" "present"; else fail "capinfos" "missing (ships with tshark/wireshark-common)"; fi
 if have prlimit && prlimit --version 2>&1 | grep -q util-linux; then pass "prlimit" "util-linux (REA uses it to cap tshark)"
 else fail "prlimit" "missing util-linux prlimit; REA's pcap tools refuse to run without it"; fi

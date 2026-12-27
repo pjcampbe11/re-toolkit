@@ -84,7 +84,7 @@ version_ge() { [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" == "$2" ]
 
 # ---- 1. apt ----------------------------------------------------------------------------
 step "1. system packages"
-PKGS=(ca-certificates curl git python3 python3-yaml pipx tshark yara util-linux 7zip
+PKGS=(ca-certificates curl git python3 python3-yaml pipx tshark tcpdump yara util-linux 7zip
       squashfs-tools rpm2cpio zstd xz-utils unzip file jq gcc gdb)
 if [[ "$PROFILE" != analysis ]]; then
   # ecapture's CO-RE build. bpftool is its own package on 26.04; see step 4 for 24.04.

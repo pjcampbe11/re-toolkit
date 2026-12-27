@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.0
+
+Websites and Windows programs, captured however you're connected to the Linux box.
+
+- **Browser capture from another machine** ([docs/web-capture.md](docs/web-capture.md)): browse a site in Chrome/Edge on Windows (or run a program) and capture it on Linux, over WSL2, an SSH login to a server or cloud VM, a container, or with no Linux box at all. Two commands per setup, verified live on Windows 11 for each.
+- `scripts/tunnel_proxy.py`: a pass-through HTTP CONNECT/SOCKS5 proxy (no CA, nothing decrypted) that records every tunnel straight into a pcap with the real addresses: no root, and nothing dropped. tcpdump lost segments of large downloads on WSL2 with zero reported drops; the proxy's capture is complete by construction. IPv4 and IPv6. Runs on Windows' Python too.
+- `scripts/capture_web.sh`: starts the recording proxy for a case folder (`--tcpdump` adds a NIC capture, `--no-proxy` is tcpdump-only for `ssh -D`).
+- `windows/capture-web.ps1` (Windows PowerShell 5.1): starts Chrome (default; Edge signs in with your Windows account on its own) with a fresh private profile and `SSLKEYLOGFILE`, routes it through the proxy (`-Proxy`, `-SshTunnel` with its own `ssh -L` forward and a check that the proxy answers, `-SshSocks`, `-Capture local`), `-Headless` for SSH sessions and automation, `-App`/`-Chromium` for programs, and `-SendTo` (WSL, scp, folder) plus `-RunTrace`.
+- `scripts/trace_web.sh`: merges packets and keys, pulls the site's code out of the capture (`scripts/web_assets.py`: HTTP/1.1 and HTTP/2, decompressed, incomplete downloads flagged, unfetched source maps listed), splits the page's requests from the browser's own, and runs `trace.sh` on the site's scripts.
+- `requests_from_pcap.py`: every request gets `initiator` (`page` from Sec-Fetch-Site/Referer/Origin, or `other`) and `page_origin`; `--initiator page|other` filters. `trace.sh --page-only`.
+- Dashboard: "Web trace (browser case)" and "Browser capture commands" playbooks.
+- Fixes: `deploy/Dockerfile`'s example tag (`re-toolkit`, the old one had a space); bootstrap installs `tcpdump`.
+- Tests: the recording proxy over CONNECT and SOCKS5 (a 1.3 MB download byte-identical out of the pcap), IPv6 packets, page/browser classification, asset naming, `trace_web.sh` on a recorded case, `capture_web.sh` without root, a PowerShell parse of `capture-web.ps1`.
+
 ## v0.1.1
 
 Windows programs, verified on Windows 11, and the dashboard from another machine.

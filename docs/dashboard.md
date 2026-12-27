@@ -29,6 +29,7 @@ Stdlib Python only: nothing to install.
 | Core | Full trace | `trace.sh`: unpack, what left, REA cross-check, code matches, hunt rule, YARA, VirusTotal plan, report |
 | Core | Quick egress triage | what left + REA cross-check |
 | Core | Find the code | what left, unpack, match, report |
+| Core | Web trace (browser case) | `trace_web.sh` on a [browser case folder](web-capture.md): give its `upstream.pcap` as the capture; merges `keys.log`, pulls the site's scripts out, traces the page's requests |
 | Reverse engineering | Before you capture | unpack, YARA `tls_libraries` + `packers`, capture command |
 | Reverse engineering | Package deep dive | unpack, every YARA rule set, VirusTotal plan |
 | Reverse engineering | Secrets and pinning sweep | unpack, YARA `embedded_secrets` + `cert_pinning` |
@@ -39,6 +40,7 @@ Stdlib Python only: nothing to install.
 | Threat intel | VirusTotal lookup | live lookups; needs `VT_API_KEY` in the server's environment |
 | Setup | Host check | `doctor.sh` |
 | Setup | Capture command | the exact `sudo` ecapture command for a terminal |
+| Setup | Browser capture commands | the `capture_web.sh` command and the `capture-web.ps1` line for WSL2, SSH/cloud or a container |
 
 ### Your own playbooks
 

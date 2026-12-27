@@ -5,11 +5,11 @@
 # YARA, capa, Ghidra headless, REA, graphify, Volatility 3, symbols, MITRE mapping, the
 # dashboard). Capture on the host (or a VM) and mount the files in.
 #
-# Build (from the repo root):  docker build -f deploy/Dockerfile -t RE Toolkit .
-# Run:   docker run --rm -it -v "$PWD/work:/work" RE Toolkit
-#        docker run --rm -v "$PWD/work:/work" RE Toolkit \
+# Build (from the repo root):  docker build -f deploy/Dockerfile -t re-toolkit .
+# Run:   docker run --rm -it -v "$PWD/work:/work" re-toolkit
+#        docker run --rm -v "$PWD/work:/work" re-toolkit \
 #          bash scripts/trace.sh --pcap /work/capture.pcapng --app /work/app --out /work/trace
-# Dashboard: docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/work:/work" RE Toolkit \
+# Dashboard: docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/work:/work" re-toolkit \
 #          python3 dashboard/server.py --host 0.0.0.0 --root /work
 FROM ubuntu:26.04
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8

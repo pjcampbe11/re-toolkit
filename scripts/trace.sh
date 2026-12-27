@@ -38,13 +38,15 @@
 #                    per binary); binaries that match_source.py tied to a request go first
 #   --capa-max N     at most N binaries for capa (default 5)
 #   --mobile         also map to ATT&CK Mobile (Android/iOS apps)
+#   --page-only      browser captures: keep only requests a web page sent (Sec-Fetch /
+#                    Referer / Origin say so), not the browser's own background traffic
 
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
 PCAP=""; KEYLOG=""; OUT=""; VT=0; REA=1; UNPACK=1; LLM=0; LLM_REMOTE=(); ONLY_DATA=(--only-data)
-CAPA=0; CAPA_MAX=5; MOBILE=()
+CAPA=0; CAPA_MAX=5; MOBILE=(); PAGEARGS=()
 APPS=()
 
 while [[ $# -gt 0 ]]; do
@@ -62,7 +64,8 @@ while [[ $# -gt 0 ]]; do
     --capa)   CAPA=1; shift ;;
     --capa-max) CAPA_MAX="$2"; shift 2 ;;
     --mobile) MOBILE=(--mobile); shift ;;
-    -h|--help) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --page-only) PAGEARGS=(--initiator page); shift ;;
+    -h|--help) sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -124,8 +127,8 @@ else
 fi
 
 step 1 "What left: decrypting and listing HTTP requests"
-python3 "$HERE/requests_from_pcap.py" "$PCAP" "${KEYARGS[@]}" > "$OUT/requests.jsonl"
-python3 "$HERE/requests_from_pcap.py" "$PCAP" "${KEYARGS[@]}" --summary | tee "$OUT/requests.txt"
+python3 "$HERE/requests_from_pcap.py" "$PCAP" "${KEYARGS[@]}" "${PAGEARGS[@]}" > "$OUT/requests.jsonl"
+python3 "$HERE/requests_from_pcap.py" "$PCAP" "${KEYARGS[@]}" "${PAGEARGS[@]}" --summary | tee "$OUT/requests.txt"
 
 step 2 "Cross-check: REA reads the same capture independently"
 if [[ $REA -eq 1 ]] && command -v rea >/dev/null; then

@@ -21,6 +21,12 @@ certificate to install, so certificate pinning doesn't matter.
 
 Run this only against software you own or are authorised to test.
 
+> **Browsing a website, or a program that honours proxy settings?** That's simpler:
+> [docs/web-capture.md](web-capture.md) routes Chrome, Edge, Electron apps, Node.js and
+> similar programs through the Linux box and traces each request to the script line behind it,
+> over WSL2, SSH, a cloud VM or a container. This page is for everything that doesn't
+> (Schannel, .NET, WinHTTP, `curl.exe`, programs that ignore proxies).
+
 ## Pick a tool
 
 Each one runs on Windows, next to the program, and writes the same log format

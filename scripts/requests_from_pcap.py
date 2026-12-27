@@ -31,7 +31,10 @@ Output (one JSON object per line, ordered by frame number)
   sni (TLS server name seen on that TCP stream), method, host, path,
   query_params (names only), content_type, body_bytes, body_sha256,
   body_keys (top-level JSON or form field names only), header_names,
-  carries_data (true/false) and data_reasons (why it was flagged).
+  carries_data (true/false) and data_reasons (why it was flagged),
+  initiator ("page": a web page sent it - it has Sec-Fetch-*/Referer/Origin headers;
+  "other": a native app, or a browser's own background traffic) and page_origin
+  (scheme://host of the page, from Origin/Referer; never the full URL).
 
   By default NO values are printed: no query values, no body text, no cookie or
   Authorization values. Captures from real apps hold tokens and personal data, and this
@@ -282,6 +285,23 @@ def finish(record: dict, body: bytes, headers: dict[str, str], preview: int) -> 
     record["body_keys"] = body_field_names(body, content_type)
     # Header names only, lower-cased and sorted, pseudo-headers (:path...) dropped.
     record["header_names"] = sorted(h for h in headers if not h.startswith(":"))
+    # Who started it. A web page's requests carry fetch metadata (Sec-Fetch-*), and
+    # usually a Referer or Origin; the browser's own housekeeping (updates, safe
+    # browsing, sign-in, sync) and most native apps send none of them. Only the
+    # page's origin is kept, never the full Referer URL.
+    #   Sec-Fetch-Site: none      the browser itself, or a top-level page you typed in
+    #   Sec-Fetch-Mode: navigate  ... the second case (opening the page)
+    #   Sec-Fetch-Site: same-origin / same-site / cross-site   a page asked for it
+    page_hint = next((headers[h] for h in ("origin", "referer") if headers.get(h) and headers[h] != "null"), None)
+    site = headers.get("sec-fetch-site", "").lower()
+    mode = headers.get("sec-fetch-mode", "").lower()
+    if page_hint or site in ("same-origin", "same-site", "cross-site") or mode == "navigate":
+        record["initiator"] = "page"
+        ref = urlsplit(page_hint) if page_hint else None
+        record["page_origin"] = f"{ref.scheme}://{ref.netloc}" if ref and ref.netloc else None
+    else:
+        record["initiator"] = "other"
+        record["page_origin"] = None
 
     reasons = []
     if body:
@@ -499,6 +519,8 @@ def main() -> None:
     ap.add_argument("--preview", type=int, default=0, metavar="N",
                     help="include the first N bytes of each body (off by default: bodies hold secrets)")
     ap.add_argument("--summary", action="store_true", help="print a table instead of JSON lines")
+    ap.add_argument("--initiator", choices=["page", "other"],
+                    help="keep only requests a web page sent (page), or only the rest (other)")
     args = ap.parse_args()
 
     if not is_har(args.pcap) and not shutil.which(args.tshark):
@@ -507,6 +529,8 @@ def main() -> None:
     records = extract(args.pcap, args.tshark, args.keylog, args.preview)
     if args.only_data:
         records = [r for r in records if r["carries_data"]]
+    if args.initiator:
+        records = [r for r in records if r.get("initiator") == args.initiator]
     if args.summary:
         print(summary_table(records))
     else:

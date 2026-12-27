@@ -1,0 +1,9 @@
+{
+  "kind": "web",
+  "mode": "fixture",
+  "program": "make_web_case.py",
+  "browser": true,
+  "urls": [
+    "https://localhost:57077/"
+  ]
+}

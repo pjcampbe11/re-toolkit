@@ -18,6 +18,21 @@
       ]
     },
     {
+      "id": "web-trace",
+      "name": "Web trace (browser case)",
+      "group": "Core",
+      "needs": [
+        "capture"
+      ],
+      "description": "A website browsed on Windows (capture_web.sh + windows/capture-web.ps1): give the case's upstream.pcap; keys.log is read from the same folder. Merges packets and keys, pulls out the JavaScript the site served, and traces each request the page sent to the script line that built it. App paths are optional extra code to search.",
+      "steps": [
+        {
+          "type": "web_trace",
+          "label": "trace_web.sh"
+        }
+      ]
+    },
+    {
       "id": "quick-triage",
       "name": "Quick egress triage",
       "group": "Core",
@@ -342,6 +357,19 @@
         {
           "type": "capture_cmd",
           "label": "capture.sh --dry-run"
+        }
+      ]
+    },
+    {
+      "id": "web-capture-cmd",
+      "name": "Browser capture commands",
+      "group": "Setup",
+      "needs": [],
+      "description": "Prints the commands to capture a browser on Windows from this box: the recording proxy here, and the capture-web.ps1 line for WSL2, SSH/cloud or a container. The dashboard doesn't start the proxy itself.",
+      "steps": [
+        {
+          "type": "web_capture_cmd",
+          "label": "capture_web.sh --dry-run"
         }
       ]
     },

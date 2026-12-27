@@ -1,13 +1,18 @@
 # Captures and their outputs hold every token and personal field an app sent.
 # They never belong in git.
 captures/
+cases/
 runs/
 trace-*/
 *.pcap
 *.pcapng
 *.keys
 *.keylog
+keys.log
 !tests/fixtures/demo_tls_dsb.pcapng
+# The web-capture fixture: local test traffic with a throwaway certificate.
+!tests/fixtures/web-case/upstream.pcap
+!tests/fixtures/web-case/keys.log
 
 # VirusTotal cache and any local key files
 .vt-cache/

@@ -287,6 +287,25 @@ def commands_for(step: dict, run: Run) -> list[tuple[list[str], str | None]]:
         return [([PY, str(SCRIPTS / "fetch_pdb.py"), *run.search, "--json"], str(out / "pdb.jsonl")),
                 ([PY, "-c", PDB_SUMMARY, str(out / "pdb.jsonl")], None)]
 
+    if t == "web_trace":
+        # A browser case folder (capture_web.sh + windows/capture-web.ps1): give the
+        # dashboard its upstream.pcap (or wire.pcap / capture.pcapng); keys.log is read
+        # from the same folder unless a key log is given.
+        need(run, "capture", "the case's upstream.pcap (or capture.pcapng)")
+        args = ["bash", str(SCRIPTS / "trace_web.sh"), str(Path(capture).parent), "--out", str(out)]
+        if run.inputs.get("keylog"):
+            args += ["--keylog", run.inputs["keylog"]]
+        for a in run.inputs.get("apps") or []:
+            args += ["--app", a]
+        if step.get("include_browser"):
+            args.append("--include-browser")
+        return [(args, None)]
+
+    if t == "web_capture_cmd":
+        # Commands only: the proxy is a long-running listener, so it belongs in a terminal.
+        return [(["bash", str(SCRIPTS / "capture_web.sh"), "--dry-run", "--case", "cases/web1"], None),
+                (["echo", WEB_CAPTURE_HELP], None)]
+
     if t == "capture_cmd":
         args = ["bash", str(SCRIPTS / "capture.sh"), "--dry-run"]
         if run.inputs.get("pid"):
@@ -299,7 +318,16 @@ def commands_for(step: dict, run: Run) -> list[tuple[list[str], str | None]]:
 
 
 STEP_TYPES = {"doctor", "requests", "unpack", "match", "hunt", "yara", "vt", "rea",
-              "graphify", "report", "trace", "capture_cmd", "llm", "mitre", "maltego", "capa", "symbols"}
+              "graphify", "report", "trace", "capture_cmd", "llm", "mitre", "maltego", "capa", "symbols",
+              "web_trace", "web_capture_cmd"}
+
+WEB_CAPTURE_HELP = """Browse on Windows, capture here. In a terminal on this box:
+  bash scripts/capture_web.sh --case cases/web1
+Then in PowerShell on the Windows PC (pick the line for how you reach this box):
+  WSL2:      .\\windows\\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://SITE -SendTo wsl:~/re-toolkit/cases/web1
+  SSH/cloud: .\\windows\\capture-web.ps1 -SshTunnel you@this-box -Url https://SITE -SendTo you@this-box:re-toolkit/cases/web1
+  Container: .\\windows\\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://SITE -SendTo C:\\path\\mounted\\as\\cases\\web1
+Then run the Web trace playbook on cases/web1/upstream.pcap. docs/web-capture.md has the details."""
 
 
 PDB_SUMMARY = """
@@ -733,6 +761,8 @@ def _precheck(step: dict, run: Run) -> None:
     t = step["type"]
     if t in ("requests", "rea") and not run.inputs.get("capture"):
         raise StepError(f"'{step.get('label') or t}' needs a capture file")
+    if t == "web_trace" and not run.inputs.get("capture"):
+        raise StepError("this playbook needs the case's upstream.pcap as the capture")
     if t == "trace" and not (run.inputs.get("capture") and run.inputs.get("apps")):
         raise StepError("this playbook needs a capture file and at least one app path")
     if t in ("unpack", "match", "yara", "graphify") and not run.inputs.get("apps"):

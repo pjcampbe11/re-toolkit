@@ -438,6 +438,49 @@ def diagram_patch_diff():
     s.save("patch-diff.svg")
 
 
+def diagram_web_capture():
+    s = SVG(1240, 640, "Capturing a browser on Windows from a Linux box: every way you connect")
+    s.text(24, 38, "Browse on Windows, capture and trace on Linux", size=21, weight="bold")
+    s.text(24, 62, "eBPF only sees programs on the Linux box. The browser's traffic is routed through it instead, "
+                   "and the browser's own key log decrypts it.", size=13, fill=MUTED)
+
+    s.box(40, 100, 330, 150, "Windows PC", ["capture-web.ps1 starts Chrome/Edge:", "  fresh private profile",
+          "  SSLKEYLOGFILE -> keys.log", "  --proxy-server=... (below)", "  or -App: any program"],
+          fill=CAPTURE, line_size=11.5, mono_lines=())
+    s.box(450, 100, 340, 150, "How the traffic reaches Linux", ["WSL2: 127.0.0.1:8080 (forwarded)",
+          "SSH/cloud: ssh -L 18080:127.0.0.1:8080", "container: -p 127.0.0.1:8080:8080",
+          "no Linux box: -Capture local", "  (same proxy, Python on Windows)"], fill=TOOL, line_size=11.5)
+    arrow_r(s, 370, 450, 175)
+    s.box(870, 100, 330, 150, "tunnel_proxy.py (Linux)", ["CONNECT / SOCKS5 pass-through:",
+          "no CA, the real certificate", "writes every tunnel to",
+          "upstream.pcap: nothing dropped", "tunnels.jsonl: host, port, bytes"], fill=AGENT, line_size=11.5)
+    arrow_r(s, 790, 870, 175)
+
+    arrow_d(s, 1035, 250, 300)
+    s.box(560, 300, 640, 120, "trace_web.sh CASE", ["1. editcap: upstream.pcap + keys.log -> capture.pcapng",
+          "2. web_assets.py: the JavaScript/HTML the site served -> assets/",
+          "3. split: requests the PAGE sent vs the browser's own (Sec-Fetch-Site, Referer)",
+          "4. trace.sh --app assets: each request -> the script line that built it"],
+          fill="#e8f5e9", stroke=GOOD, line_size=11.5)
+    s.box(40, 300, 480, 120, "keys.log comes over by itself", ["-SendTo wsl:~/cases/web1",
+          "-SendTo you@server:cases/web1   (scp)", "-SendTo C:\\mounted\\folder   (container)",
+          "-RunTrace: run trace_web.sh there too"], fill=CAPTURE, line_size=11.5, mono_lines=(0, 1, 2))
+    arrow_r(s, 520, 560, 360)
+
+    s.rect(24, 446, 1192, 176, fill="#fbfcfd", stroke="#d9e2ec", rx=10)
+    s.text(40, 474, "Two commands for any setup:", size=13, weight="bold", fill=INK)
+    s.text(40, 500, "Linux:    bash scripts/capture_web.sh --case ~/cases/web1", size=12.5, fill=INK, mono=True)
+    s.text(40, 522, "Windows:  .\\windows\\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://site -SendTo wsl:~/cases/web1 -RunTrace",
+           size=12.5, fill=INK, mono=True)
+    s.text(40, 552, "Why a proxy and not tcpdump: the proxy already holds every byte, so it writes them out itself. "
+                    "No root, and a fast page load can't", size=12.5, fill=MUTED)
+    s.text(40, 574, "drop packets (a sniffer can, and on WSL2 it does). Why not a MITM proxy: no CA to install, "
+                    "pinning and HSTS still work, nothing is re-signed.", size=12.5, fill=MUTED)
+    s.text(40, 600, "Tip: Chrome is the default because Edge signs in with your Windows account on its own, and "
+                    "its account calls would land in the capture.", size=12.5, fill=MUTED)
+    s.save("web-capture.svg")
+
+
 if __name__ == "__main__":
     diagram_pipeline()
     diagram_tls_hook()
@@ -445,6 +488,7 @@ if __name__ == "__main__":
     diagram_which_tool()
     diagram_stack_to_function()
     diagram_patch_diff()
+    diagram_web_capture()
     for w in WARNINGS:
         print("WARNING:", w)
     if "--check" in sys.argv and WARNINGS:
