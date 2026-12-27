@@ -22,6 +22,20 @@ see [Open the dashboard from another machine](../README.md#open-the-dashboard-fr
 
 Stdlib Python only: nothing to install.
 
+## Capture a website
+
+The **Capture a website** section starts the recording proxy (`scripts/tunnel_proxy.py`, no root) for a new case under `--capture-dir` (default: the first `--root`), and stops it. While it records, it shows the case, the connections so far and whether `keys.log` has arrived, plus the commands for your PC: the `ssh -L` line that forwards both the dashboard and the proxy (type your `you@server` login), and the `capture-web.ps1` line for this case. **Load this case** fills in the capture when it's done.
+
+With `windows\launcher.ps1` running on your PC, **Or launch it from here** opens sites (Chrome or Edge, with a window or headless) and runs programs you allowed with `-AllowApp`, through the proxy, for the current case. The launcher checks the `Host`, the `Origin` (this dashboard only) and its token, and runs nothing but those browsers and the allowed programs. The page reaches it because the dashboard's Content-Security-Policy allows loopback in `connect-src` and nothing else outside itself. Full walkthrough: [web-capture.md](web-capture.md#from-the-dashboard-wsl2-or-a-server-you-ssh-into-aws-included).
+
+| Option | Default | |
+| --- | --- | --- |
+| `--capture-port` | 8080 | the proxy's port (forward the same port over SSH) |
+| `--capture-dir` | the first `--root` | where cases go; must be inside a root |
+| `--no-capture` | off | hide the section and refuse `/api/capture*` |
+
+API: `GET /api/capture`, `POST /api/capture/start {"name": ...}`, `POST /api/capture/stop` (token required). Stopping the server stops a running proxy and writes the case's `manifest.json`.
+
 ## Browser cases
 
 The **Browser cases** panel (under Inputs) lists the case folders that `scripts/capture_web.sh` and `windows/capture-web.ps1` make ([web-capture.md](web-capture.md)), found under the server's `--root` folders (up to four levels down; hidden folders, `node_modules` and run outputs are skipped). Each entry shows the capture size, the number of TLS secrets in `keys.log` (red when there's no `keys.log` yet), the connections the proxy made, the browser or program, the URLs opened, and whether it's been traced.

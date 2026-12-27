@@ -21,6 +21,7 @@ This page covers that case. You browse a site (or run a program) on Windows, the
 | **Running the toolkit in a container** | `docker run --rm -p 127.0.0.1:8080:8080 -v C:\cases:/cases re-toolkit bash scripts/capture_web.sh --case /cases/web1 --listen 0.0.0.0 --allow-remote` | `.\windows\capture-web.ps1 -Proxy 127.0.0.1:8080 -Url https://site -SendTo C:\cases\web1` |
 | **Only Windows right now** (analyse later) | (nothing yet) | `.\windows\capture-web.ps1 -Capture local -Url https://site` (needs Python on Windows) |
 | **SSH'd into Windows** (no desktop) | any of the above | add `-Headless -Seconds 20`: no window, each URL stays open 20 s |
+| **Using the dashboard** | `python3 dashboard/server.py --root ~/cases` | Start the capture in the dashboard, then the command it shows, or its **Open** button with `windows\launcher.ps1` ([below](#from-the-dashboard-wsl2-or-a-server-you-ssh-into-aws-included)) |
 
 Run `capture-web.ps1` from the repo folder on Windows (clone it there too, or copy the `windows` and `scripts` folders). If scripts are blocked, run `Set-ExecutionPolicy -Scope Process Bypass` in that PowerShell window first. Without `-Headless`, a Chrome window opens: browse as you normally would, then **close the window** to finish. Each `-RunTrace` prints the requests the page sent and where in the site's code each one came from.
 
@@ -120,6 +121,51 @@ bash scripts/trace_web.sh ~/cases/linux1
 
 Chromium and Firefox both read `SSLKEYLOGFILE`; a snap-packaged browser may not be allowed to write outside its own folders, so use a key log path under your home folder or a .deb build. (This recipe is the same mechanism as the Windows one, but it isn't in the verified set below.)
 
+## From the dashboard (WSL2 or a server you SSH into, AWS included)
+
+The dashboard can run the whole loop, with the browser on your PC and everything else on the Linux box. One SSH command carries both the dashboard and the capture proxy:
+
+```powershell
+# On your PC: log in to the server, forward the dashboard (8765) and the capture proxy (8080)
+ssh -L 8765:127.0.0.1:8765 -L 8080:127.0.0.1:8080 you@your-server
+```
+
+```bash
+# In that SSH session, on the server
+cd re-toolkit && python3 dashboard/server.py --root ~/cases
+```
+
+Open the printed `http://127.0.0.1:8765/?token=...` in Chrome or Edge on your PC. Then:
+
+1. **Capture a website → Start.** The dashboard starts the recording proxy on the server for a new case in `~/cases/<name>`. No root is needed.
+2. Type `you@your-server` in **How you reach this server**. The panel then shows the exact `ssh` line above and the `capture-web.ps1` line for this case (click either to copy).
+3. **Browse.** Run that `capture-web.ps1` line in PowerShell, or launch it from the page (below). Close the browser window when you're done; `keys.log` lands in the case on the server.
+4. **Stop**, then **Load this case** and press **Web trace**. The report, code matches, the site's scripts and the browser's own requests show up as tabs.
+
+On **WSL2**, skip the `ssh` line: start the dashboard in WSL, leave the login box empty, and the commands use `-SendTo wsl:...`.
+
+### Launching the browser from the page: the Windows launcher
+
+A web page can't start programs on your PC, so the dashboard can't open Chrome by itself. `windows\launcher.ps1` is a small listener you run on your PC that does it for the dashboard:
+
+```powershell
+.\windows\launcher.ps1 -SendTo you@your-server              # prints a token
+.\windows\launcher.ps1 -SendTo you@your-server -AllowApp node    # also allow a program
+```
+
+In the dashboard, open **Or launch it from here**, paste the token and press **Connect**. Then enter URLs and press **Open** (Chrome or Edge, with a window or headless), or pick an allowed program and press **Run program**. Each launch runs `capture-web.ps1` for the current case and reports back: running, done, and the last lines of its output. When it finishes, `keys.log` has already been copied to the server.
+
+What the launcher accepts, and why it's safe to leave running while you work:
+
+- It listens on your PC's `127.0.0.1` only, and checks the `Host` header (no DNS rebinding).
+- It answers only the dashboard's own address (`http://127.0.0.1:8765` or `localhost`): another page open in your browser is refused by the `Origin` check, and the browser's CORS rules enforce the same thing.
+- Every request needs the token it printed.
+- It opens `http(s)` URLs in Chrome or Edge, and starts only programs you listed with `-AllowApp`, without extra arguments. A case path must be a plain path. It can't be asked to run anything else.
+
+`-Proxy` (default `127.0.0.1:8080`), `-SshPort`, `-SshKey` and `-DashboardPort` match your setup if you changed any port.
+
+> The browser pane built into the Claude desktop app blocks pages from calling other local ports, so the launcher doesn't work from there. Open the dashboard in Chrome or Edge.
+
 ## The other way in: `ssh -D`
 
 If you can't run anything on the server but can log in, `-SshTunnel you@server -SshSocks` uses `ssh -D` (a SOCKS proxy over your login) instead. The server's `sshd` opens the connections, and `sudo bash scripts/capture_web.sh --no-proxy` there records them with tcpdump. This needs root on the server and has a sniffer's limits: watch for "PARTIAL" files and for tcpdump's dropped-packet warning.
@@ -154,5 +200,6 @@ On Windows 11 (Chrome 159, Edge 159, Windows PowerShell 5.1, OpenSSH 9.5) with W
 - **Container:** `python:3.12-slim` with `--cap-drop ALL`, case on a Windows bind mount.
 - **Windows only:** `-Capture local` with Windows' Python, over IPv6 (the PC's default route).
 - **Programs:** `-App` with Node.js (key log via `NODE_OPTIONS`, proxy via `NODE_USE_ENV_PROXY`).
+- **From the dashboard, over SSH only:** the dashboard ran on a Linux server (a Docker container with nothing published but its SSH port, standing in for an EC2 instance) and was opened in real Chrome on Windows through `ssh -L 8765:... -L 8080:...`. From the page: start the capture, connect `launcher.ps1`, open `https://httpbin.org/` (headless) and run an allowed program (a Node.js agent); each time `keys.log` arrived on the server, Stop, Load this case, and Web trace / Web trace + browser traffic finished with all their tabs (the program's `POST /post/v1/telemetry` with `device_id, uptime`). The launcher refused a missing token (401), a missing or foreign `Origin` (403), a `file:` URL, an unlisted program and a case path with shell characters (400). Not yet run against a real AWS instance; the SSH path is the same.
 
 The first design captured with tcpdump. On WSL2 it lost segments of large downloads with zero reported drops, which is why the proxy records its own capture now. Windows' `pktmon` was tried for the Windows-only case and dropped segments with NIC offload on, so `-Capture local` replaced it. The test suite (`tests/test_web_capture.py`) runs the proxy, recorder, asset extraction and trace against a local HTTPS server on every push, including a 1.3 MB download that has to come out byte-identical.

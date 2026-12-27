@@ -156,3 +156,5 @@ python3 dashboard/server.py --root ~/cases              # open the printed http:
 Playbook buttons bundle these steps (full trace, find-the-code, binary triage, ATT&CK map, Windows symbols, ...).
 Browser cases under `--root` are listed in the *Browser cases* panel: click one, then *Web trace* or *What the page sent*;
 a case's `keys.log` is used by every playbook. `GET /api/cases` returns the same list.
+*Capture a website* starts/stops the recording proxy; on a server: `ssh -L 8765:127.0.0.1:8765 -L 8080:127.0.0.1:8080 you@server`.
+`.\windows\launcher.ps1 -SendTo you@server [-AllowApp node]` on the PC lets the dashboard open sites and programs there.

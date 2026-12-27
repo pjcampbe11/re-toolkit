@@ -138,3 +138,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .casehint { color: var(--accent); }
 .pb.suggest { border-left-color: var(--good); box-shadow: 0 0 0 1px var(--good) inset; }
 code { font: 11.5px var(--mono); }
+
+/* capture a website */
+.capture-panel { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.capture-panel summary, #launcher-panel summary { font-weight: 600; color: var(--ink); }
+pre.cmd { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 7px 9px; font: 11.5px var(--mono); margin: 4px 0; cursor: copy; }
+label.inline { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-weight: 400; white-space: nowrap; }
+select { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.job { font: 11.5px var(--mono); border-left: 3px solid var(--accent); padding: 5px 8px; background: var(--panel-2); border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.job.done { border-left-color: var(--good); }
+.job.failed { border-left-color: var(--bad); }

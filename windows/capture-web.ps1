@@ -471,7 +471,9 @@ if ($SendTo) {
     $rpath = $SendTo.Substring($SendTo.IndexOf(':') + 1)
     $scpArgs = @('-P', "$SshPort", '-q')
     if ($SshKey) { $scpArgs += @('-i', $SshKey) }
-    $sshOnly = @('-p', "$SshPort")
+    # -n: stdin from nowhere. Started without a console (the launcher, a scheduled task),
+    # ssh otherwise waits on an input pipe that never closes, after the command is done.
+    $sshOnly = @('-n', '-p', "$SshPort")
     if ($SshKey) { $sshOnly += @('-i', $SshKey) }
     & ssh.exe @sshOnly $target "mkdir -p '$rpath' && chmod 700 '$rpath'"
     # Run native tools with errors as text, not exceptions, so a failed first try can
@@ -501,3 +503,7 @@ else {
   Say "case folder: $Out"
   Say "next: copy keys.log next to the capture on the Linux side and run: bash scripts/trace_web.sh CASE_DIR"
 }
+
+# Success. (Without this, Windows PowerShell can report the exit code of the last native
+# program that ran - ssh, scp, the app itself - and the launcher would call the job failed.)
+exit 0

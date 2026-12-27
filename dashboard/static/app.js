@@ -181,6 +181,159 @@ async function loadCases() {
   }
 }
 
+// ---- capture a website: the recording proxy, and the optional Windows launcher --------
+let CAP = null;            // last /api/capture status
+let capTimer = null;
+
+function capCommands() {
+  if (!CAP || !CAP.case) return;
+  const login = $('#cap-login').value.trim();
+  const d = CAP.dashboard_port, c = CAP.port;
+  $('#cap-ssh').textContent = login
+    ? `ssh -L ${d}:127.0.0.1:${d} -L ${c}:127.0.0.1:${c} ${login}`
+    : 'WSL2: nothing to do (Windows reaches 127.0.0.1 in WSL by itself).\nSSH: type you@server above.';
+  const send = login ? `${login}:${CAP.case}` : `wsl:${CAP.case}`;
+  $('#cap-ps').textContent = `.\\windows\\capture-web.ps1 -Proxy 127.0.0.1:${c} -Url https://example.com -SendTo ${send}`;
+  $('#cap-launcher-cmd').textContent =
+    `.\\windows\\launcher.ps1 -SendTo ${login || 'wsl'} -Proxy 127.0.0.1:${c} -DashboardPort ${d}`;
+}
+
+async function loadCapture() {
+  let st;
+  try { st = await api('/api/capture'); } catch { $('#capture-panel').hidden = true; return; }
+  CAP = st;
+  $('#cap-start').disabled = st.running;
+  $('#cap-stop').disabled = !st.running;
+  const box = $('#cap-status');
+  box.replaceChildren();
+  if (st.case) {
+    const keys = st.keylog ? `keys.log arrived (${st.secrets} TLS secrets)` : 'waiting for keys.log';
+    box.textContent = `${st.running ? 'Recording' : 'Stopped'}: ${st.case} · proxy 127.0.0.1:${st.port} · `
+      + `${st.tunnels || 0} connections · ${human(st.bytes || 0)} · ${keys}`;
+    if (st.capture && st.keylog) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ghost';
+      b.textContent = 'Load this case';
+      b.addEventListener('click', () => {
+        $('#capture').value = st.capture;
+        $('#keylog').value = '';
+        saveInputs();
+        markCase();
+        toast('Case loaded: run Web trace', 'info');
+      });
+      box.append(' ', b);
+    }
+    $('#cap-cmds').hidden = false;
+    capCommands();
+  } else {
+    box.textContent = `Nothing recording. Cases go to ${st.cases_dir}.`;
+    $('#cap-cmds').hidden = true;
+  }
+  clearTimeout(capTimer);
+  if (st.running || (st.case && !st.keylog)) capTimer = setTimeout(loadCapture, 3000);
+}
+
+async function capStart() {
+  try {
+    await api('/api/capture/start', { method: 'POST', body: JSON.stringify({ name: $('#cap-name').value.trim() }) });
+    toast('Recording proxy started', 'info');
+  } catch (e) { toast(e.message); }
+  loadCapture();
+}
+
+async function capStop() {
+  try {
+    await api('/api/capture/stop', { method: 'POST', body: '{}' });
+    toast('Stopped. Load the case and run Web trace once keys.log is there.', 'info');
+  } catch (e) { toast(e.message); }
+  await loadCapture();
+  loadCases();
+}
+
+// The launcher listens on the PC's own 127.0.0.1 (windows/launcher.ps1). Only this page
+// may call it (it checks the Origin) and only with its token.
+const LN_KEY = 'RE Toolkit-launcher';
+let lnTimer = null;
+
+async function launcher(path, opts = {}) {
+  const base = $('#ln-url').value.trim().replace(/\/$/, '');
+  if (!/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(base)) throw new Error('launcher address must be http://127.0.0.1:PORT');
+  const res = await fetch(base + path, {
+    ...opts,
+    headers: { 'X-Launcher-Token': $('#ln-token').value.trim(), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
+}
+
+function renderJobs(jobs) {
+  const box = $('#ln-jobs');
+  box.replaceChildren();
+  for (const j of [...jobs].reverse()) {
+    const d = document.createElement('div');
+    d.className = `job ${j.state}`;
+    d.textContent = `#${j.id} ${j.state}${j.exit != null ? ` (exit ${j.exit})` : ''}: ${j.what}\n${j.tail || ''}`;
+    box.append(d);
+  }
+}
+
+async function lnConnect(quiet = false) {
+  try {
+    const st = await launcher('/status');
+    try { sessionStorage.setItem(LN_KEY, JSON.stringify({ url: $('#ln-url').value.trim(), token: $('#ln-token').value.trim() })); } catch { /* off */ }
+    const sel = $('#ln-browser');
+    sel.replaceChildren(...st.browsers.map((b) => Object.assign(document.createElement('option'), { value: b, textContent: b })));
+    const apps = $('#ln-app');
+    apps.replaceChildren(...st.apps.map((a) => Object.assign(document.createElement('option'), { value: a.index, textContent: a.name, title: a.path })));
+    $('#ln-apps-row').hidden = !st.apps.length;
+    $('#ln-form').hidden = false;
+    renderJobs(st.jobs || []);
+    if (!quiet) toast(`Launcher connected: sends keys.log to ${st.sendTo}`, 'info');
+    clearTimeout(lnTimer);
+    if ((st.jobs || []).some((j) => j.state === 'running')) lnTimer = setTimeout(() => lnConnect(true), 3000);
+  } catch (e) {
+    $('#ln-form').hidden = true;
+    if (!quiet) toast(`Launcher: ${e.message}. Is windows\\launcher.ps1 running, with this token?`);
+  }
+}
+
+async function lnLaunch(kind) {
+  if (!CAP || !CAP.running) return toast('Start a capture first, so there is a case to record into');
+  const body = { kind, case: CAP.case, headless: $('#ln-headless').checked, seconds: Number($('#ln-seconds').value) || 20 };
+  if (kind === 'app') body.app = Number($('#ln-app').value);
+  else { body.urls = lines($('#ln-urls').value); body.browser = $('#ln-browser').value; }
+  try {
+    const r = await launcher('/launch', { method: 'POST', body: JSON.stringify(body) });
+    toast(`Launched job #${r.id} on your PC${body.headless ? '' : ': close the window when you are done'}`, 'info');
+  } catch (e) { return toast(`Launcher: ${e.message}`); }
+  lnConnect(true);
+  loadCapture();
+}
+
+function initCapture() {
+  try { $('#cap-login').value = localStorage.getItem('RE Toolkit-login') || ''; } catch { /* off */ }
+  try {
+    const ln = JSON.parse(sessionStorage.getItem(LN_KEY) || 'null');
+    if (ln) { $('#ln-url').value = ln.url; $('#ln-token').value = ln.token; }
+  } catch { /* nothing saved */ }
+  $('#cap-start').addEventListener('click', capStart);
+  $('#cap-stop').addEventListener('click', capStop);
+  $('#cap-login').addEventListener('input', () => {
+    try { localStorage.setItem('RE Toolkit-login', $('#cap-login').value.trim()); } catch { /* off */ }
+    capCommands();
+  });
+  for (const pre of document.querySelectorAll('pre.cmd')) {
+    pre.title = 'Click to copy';
+    pre.addEventListener('click', () => navigator.clipboard?.writeText(pre.textContent).then(() => toast('Copied', 'info')));
+  }
+  $('#ln-connect').addEventListener('click', () => lnConnect());
+  $('#ln-go').addEventListener('click', () => lnLaunch('browser'));
+  $('#ln-run-app').addEventListener('click', () => lnLaunch('app'));
+  $('#capture-panel').addEventListener('toggle', () => { if ($('#capture-panel').open) loadCapture(); });
+}
+
 // ---- file browser ----------------------------------------------------------------------
 let browseTarget = null;
 
@@ -456,6 +609,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadStatus();
     await loadPlaybooks();
     markCase();
+    initCapture();
+    await loadCapture();
     await loadCases();
     await refreshRuns();
   } catch (e) {

@@ -11,7 +11,11 @@ The dashboard does everything browser capture does.
 - Status bar shows `editcap` and `tcpdump`. Capture and key log hints mention browser cases.
 - New GIF of the browser-case flow (`docs/demos/dashboard-web.gif`, `demos/record_dashboard.py --web`); the main dashboard GIF re-recorded.
 - README: dashboard section, table of contents (now lists every subsection), At a glance, Safety, Limits and Sources cover browser capture.
-- Tests: `/api/cases`, the new playbooks (including that `keys.log` is found by itself and the browser's request is left out), the Browser cases flow in a real browser.
+- **Capture a website from the dashboard**: start and stop the recording proxy (no root; `--capture-port`, `--capture-dir`, `--no-capture`; `/api/capture`), with the `ssh -L` line that forwards both the dashboard and the proxy from a server, and the `capture-web.ps1` line for the case. Stopping the server stops the proxy.
+- **Windows launcher** (`windows/launcher.ps1`): lets the dashboard open sites in Chrome/Edge and run programs you approved (`-AllowApp`) on your PC, through the proxy, with `keys.log` copied back to the server. Loopback only, Host + Origin + token checks, http(s) URLs only, allowed programs only. The dashboard's CSP allows loopback in `connect-src` for it.
+- Verified on Windows 11 in real Chrome against a dashboard reachable only over SSH (a container with nothing but sshd published, standing in for an AWS instance): start, launch a site and a program from the page, keys copied back, stop, Web trace with all its tabs; the launcher refused requests without the token, from another origin, for a `file:` URL, an unlisted program and a case path with shell characters.
+- `capture-web.ps1`: `ssh -n` for its own ssh calls (without a console, ssh waited forever on stdin), and an explicit exit code 0 on success.
+- Tests: `/api/cases`, the new playbooks (including that `keys.log` is found by itself and the browser's request is left out), the Browser cases flow in a real browser; capture start/record/stop/trace through the API; the launcher flow in a real browser against a stand-in launcher with the same Host/Origin/token/CORS contract; a PowerShell parse of `launcher.ps1`.
 
 ## v0.2.0
 

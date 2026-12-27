@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RE Toolkit</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
@@ -48,6 +49,49 @@
       </details>
 
       <p id="casehint" class="note casehint" hidden>Browser case: its keys.log is used automatically. Try <strong>Web trace</strong> or <strong>What the page sent</strong>.</p>
+
+      <details id="capture-panel" class="capture-panel">
+        <summary>Capture a website</summary>
+        <p class="hint">Starts the recording proxy on this server (no root, no CA) for a new case. Then browse from your PC: with the command below, or straight from here through the Windows launcher.</p>
+        <div class="row">
+          <input id="cap-name" type="text" placeholder="case name (optional), e.g. shop-visit" autocomplete="off">
+          <button id="cap-start" type="button">Start</button>
+          <button id="cap-stop" class="ghost" type="button" disabled>Stop</button>
+        </div>
+        <p id="cap-status" class="note"></p>
+        <div id="cap-cmds" hidden>
+          <label for="cap-login">How you reach this server <span class="hint">empty for WSL2; you@server for SSH</span></label>
+          <input id="cap-login" type="text" placeholder="you@your-server" autocomplete="off">
+          <label>1. On your PC, connect <span class="hint">(skip on WSL2)</span></label>
+          <pre id="cap-ssh" class="cmd"></pre>
+          <label>2. Browse a site <span class="hint">PowerShell, in the repo folder</span></label>
+          <pre id="cap-ps" class="cmd"></pre>
+          <details id="launcher-panel">
+            <summary>Or launch it from here (Windows launcher)</summary>
+            <p class="hint">Run on your PC: <code id="cap-launcher-cmd"></code>, then paste the token it prints.</p>
+            <div class="row">
+              <input id="ln-url" type="text" value="http://127.0.0.1:8770" autocomplete="off" aria-label="Launcher address">
+              <input id="ln-token" type="text" placeholder="launcher token" autocomplete="off" aria-label="Launcher token">
+              <button id="ln-connect" type="button">Connect</button>
+            </div>
+            <div id="ln-form" hidden>
+              <label for="ln-urls">Open <span class="hint">one or more URLs, one per line</span></label>
+              <textarea id="ln-urls" rows="2" placeholder="https://example.com"></textarea>
+              <div class="row">
+                <select id="ln-browser" aria-label="Browser"></select>
+                <label class="inline"><input id="ln-headless" type="checkbox"> no window, </label>
+                <input id="ln-seconds" type="text" value="20" size="3" aria-label="Seconds per page"><span class="hint">s</span>
+                <button id="ln-go" type="button">Open</button>
+              </div>
+              <div id="ln-apps-row" class="row" hidden>
+                <select id="ln-app" aria-label="Approved program"></select>
+                <button id="ln-run-app" type="button">Run program</button>
+              </div>
+              <div id="ln-jobs" class="cases"></div>
+            </div>
+          </details>
+        </div>
+      </details>
 
       <div class="cases-head">
         <h3>Browser cases</h3>

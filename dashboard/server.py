@@ -41,9 +41,11 @@ import hmac
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -466,6 +468,105 @@ def is_har(path: str) -> bool:
 
 
 # ========================================================================================
+# Browser capture: the recording proxy, started and stopped from the dashboard
+# ========================================================================================
+CASE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+class CaptureManager:
+    """Runs scripts/tunnel_proxy.py for one browser case at a time.
+
+    The proxy needs no root (it records the tunnels it carries itself), so unlike
+    ecapture it can be started from here. It listens on the server's 127.0.0.1 only
+    (inside a container: 0.0.0.0, published to the host's 127.0.0.1), so the browser on
+    your PC reaches it the same way it reaches the dashboard: WSL2's localhost
+    forwarding, or an SSH -L forward. The case folder lands under --capture-dir, inside
+    the allowed roots, so the Browser cases panel and every playbook can read it.
+    """
+
+    def __init__(self, cases_dir: Path, port: int, listen: str, dash_port: int):
+        self.cases_dir, self.port, self.listen, self.dash_port = cases_dir, port, listen, dash_port
+        self.proc: subprocess.Popen | None = None
+        self.case: Path | None = None
+        self.started: str | None = None
+        self.lock = threading.Lock()
+
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self, name: str | None) -> dict:
+        with self.lock:
+            if self.running():
+                raise StepError(f"a capture is already running ({self.case}); stop it first")
+            name = (name or "").strip() or "web-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            if not CASE_NAME.match(name):
+                raise StepError("case name: letters, digits, '.', '_' and '-' only (up to 64)")
+            case = self.cases_dir / name
+            if (case / "upstream.pcap").exists():
+                raise StepError(f"{case} already holds a capture; pick another name")
+            case.mkdir(parents=True, exist_ok=True, mode=0o700)
+            os.chmod(case, 0o700)
+            (case / ".stop").unlink(missing_ok=True)
+            argv = [PY, str(SCRIPTS / "tunnel_proxy.py"), "--listen", self.listen, "--port", str(self.port),
+                    "--pcap", str(case / "upstream.pcap"), "--log", str(case / "tunnels.jsonl"),
+                    "--stop-file", str(case / ".stop")]
+            if self.listen != "127.0.0.1":
+                argv.append("--allow-remote")
+            log = open(case / "proxy.log", "ab")
+            self.proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=log, start_new_session=True)
+            log.close()
+            self.case, self.started = case, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # Up within a few seconds, or report why not (port in use...).
+            for _ in range(40):
+                if self.proc.poll() is not None:
+                    err = (case / "proxy.log").read_text(errors="replace").strip().splitlines()[-1:] or ["?"]
+                    self.proc = None
+                    raise StepError(f"the proxy didn't start: {err[0]}")
+                try:
+                    socket.create_connection(("127.0.0.1", self.port), 0.2).close()
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            return self.status()
+
+    def stop(self) -> dict:
+        with self.lock:
+            if not self.running():
+                raise StepError("no capture is running")
+            (self.case / ".stop").touch()
+            try:
+                self.proc.wait(15)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(5)
+            (self.case / ".stop").unlink(missing_ok=True)
+            pcap = self.case / "upstream.pcap"
+            manifest = {"kind": "web", "mode": "recording proxy (dashboard)", "started": self.started,
+                        "stopped": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "proxy": f"{self.listen}:{self.port}", "pcap": "upstream.pcap",
+                        "pcap_bytes": pcap.stat().st_size if pcap.exists() else 0}
+            (self.case / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+            self.proc = None
+            return self.status()
+
+    def status(self) -> dict:
+        case = self.case
+        info = {"running": self.running(), "port": self.port, "dashboard_port": self.dash_port,
+                "cases_dir": str(self.cases_dir), "case": str(case) if case else None, "started": self.started}
+        if case:
+            d = describe_case(case, "upstream.pcap") if (case / "upstream.pcap").exists() else {}
+            info.update({k: d.get(k) for k in ("bytes", "tunnels", "keylog", "secrets", "traced", "capture")})
+        return info
+
+    def shutdown(self) -> None:
+        if self.running():
+            try:
+                self.stop()
+            except StepError:
+                pass
+
+
+# ========================================================================================
 # Running playbooks
 # ========================================================================================
 class Runner:
@@ -599,8 +700,10 @@ def load_playbooks(path: Path) -> list[dict]:
 # HTTP
 # ========================================================================================
 class App:
-    def __init__(self, port: int, roots: list[Path], runs_dir: Path, playbooks: list[dict]):
+    def __init__(self, port: int, roots: list[Path], runs_dir: Path, playbooks: list[dict],
+                 capture: "CaptureManager | None" = None):
         self.port = port
+        self.capture = capture
         self.token = secrets.token_urlsafe(24)
         self.roots = [r.resolve() for r in roots]
         self.runner = Runner(runs_dir)
@@ -671,7 +774,10 @@ def make_handler(app: App):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; img-src 'self' data:; style-src 'self'; "
-                             "script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+                             "script-src 'self'; frame-ancestors 'none'; "
+                             # 'self' plus loopback: the optional Windows launcher
+                             # (windows/launcher.ps1) listens on the PC's own 127.0.0.1.
+                             "connect-src 'self' http://127.0.0.1:* http://localhost:*")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -723,6 +829,10 @@ def make_handler(app: App):
                 return self._browse(query)
             if path == "/api/cases":
                 return self._json(200, find_cases(app.roots))
+            if path == "/api/capture":
+                if not app.capture:
+                    return self._error(HTTPStatus.NOT_FOUND, "capture is off (--no-capture)")
+                return self._json(200, app.capture.status())
             if path.startswith("/api/runs/"):
                 return self._run_get(path, query)
             return self._error(HTTPStatus.NOT_FOUND, "not found")
@@ -837,6 +947,15 @@ def make_handler(app: App):
                 except StepError as err:
                     return self._error(HTTPStatus.BAD_REQUEST, str(err))
                 return self._json(200, run.to_json())
+            if parts.path in ("/api/capture/start", "/api/capture/stop"):
+                if not app.capture:
+                    return self._error(HTTPStatus.NOT_FOUND, "capture is off (--no-capture)")
+                try:
+                    if parts.path.endswith("start"):
+                        return self._json(200, app.capture.start(body.get("name")))
+                    return self._json(200, app.capture.stop())
+                except StepError as err:
+                    return self._error(HTTPStatus.CONFLICT, str(err))
             if parts.path.startswith("/api/runs/") and parts.path.endswith("/cancel"):
                 ok = app.runner.cancel(parts.path.split("/")[3])
                 return self._json(200 if ok else 409, {"cancelled": ok})
@@ -887,6 +1006,11 @@ def main() -> None:
                     help="let the model-review playbooks use a non-local endpoint (sends code excerpts to it)")
     ap.add_argument("--host", default="127.0.0.1", choices=["127.0.0.1", "0.0.0.0"],
                     help="0.0.0.0 is accepted only inside a container (publish it as -p 127.0.0.1:PORT:PORT)")
+    ap.add_argument("--capture-port", type=int, default=8080,
+                    help="port for the browser-capture proxy the dashboard can start (default 8080)")
+    ap.add_argument("--capture-dir",
+                    help="where dashboard-started browser cases go (default: the first --root)")
+    ap.add_argument("--no-capture", action="store_true", help="hide the Capture a website controls")
     ap.add_argument("--token", help=argparse.SUPPRESS)   # tests and demos pin the token
     args = ap.parse_args()
     if args.host != "127.0.0.1" and not in_container():
@@ -896,7 +1020,15 @@ def main() -> None:
     runs_dir = Path(args.runs)
     runs_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     LLM_SETTINGS["allow_remote"] = args.allow_remote_llm
-    app = App(args.port, roots, runs_dir, load_playbooks(Path(args.playbooks)))
+    capture = None
+    if not args.no_capture:
+        # Default: straight into the first root (python3 dashboard/server.py --root ~/cases
+        # puts a case at ~/cases/<name>), where the Browser cases panel finds it.
+        cases_dir = Path(os.path.expanduser(args.capture_dir)) if args.capture_dir else roots[0]
+        capture = CaptureManager(cases_dir.resolve(), args.capture_port, args.host, args.port)
+    app = App(args.port, roots, runs_dir, load_playbooks(Path(args.playbooks)), capture)
+    if capture and not app.inside_roots(capture.cases_dir):
+        ap.error(f"--capture-dir {capture.cases_dir} must be inside a --root, so the cases can be analysed")
     if args.token:
         app.token = args.token
     httpd = ThreadingHTTPServer((args.host, args.port), make_handler(app))
@@ -905,11 +1037,20 @@ def main() -> None:
     print(f"  inputs allowed from: {', '.join(str(r.resolve()) for r in roots)}", flush=True)
     print(f"  runs saved in: {runs_dir.resolve()}", flush=True)
     print("  Ctrl-C to stop.", flush=True)
+    if capture:
+        print(f"  browser capture: proxy on 127.0.0.1:{args.capture_port} when started; cases in {capture.cases_dir}",
+              flush=True)
+    # SIGTERM (systemd, docker stop) ends the run cleanly too, so a running proxy is stopped.
+    def on_term(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, on_term)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if capture:
+            capture.shutdown()
         httpd.server_close()
 
 
