@@ -22,6 +22,16 @@ see [Open the dashboard from another machine](../README.md#open-the-dashboard-fr
 
 Stdlib Python only: nothing to install.
 
+## Browser cases
+
+The **Browser cases** panel (under Inputs) lists the case folders that `scripts/capture_web.sh` and `windows/capture-web.ps1` make ([web-capture.md](web-capture.md)), found under the server's `--root` folders (up to four levels down; hidden folders, `node_modules` and run outputs are skipped). Each entry shows the capture size, the number of TLS secrets in `keys.log` (red when there's no `keys.log` yet), the connections the proxy made, the browser or program, the URLs opened, and whether it's been traced.
+
+Click a case to load its `upstream.pcap` as the capture. A case's `keys.log` is then used by every step that reads the capture, so *Quick triage*, *Full trace*, *Build a hunt rule* and the rest work on a browser case without filling in the key log. The Web playbooks are highlighted. *Web trace* results get the usual tabs (Report, Requests, Code matches, YARA, Hunt rule) plus **Site code** (`assets-index.json`: every script the site served and where it was saved) and **Browser's own** (the browser's background requests, kept apart). The API behind the panel is `GET /api/cases` (token required, like every other endpoint).
+
+Start the server with a root that holds your cases, for example `python3 dashboard/server.py --root ~/cases` (and on WSL2, capture into `~/cases/...`).
+
+![browser case to web trace](demos/dashboard-web.gif)
+
 ## Playbooks
 
 | Group | Playbook | Steps |
@@ -29,7 +39,9 @@ Stdlib Python only: nothing to install.
 | Core | Full trace | `trace.sh`: unpack, what left, REA cross-check, code matches, hunt rule, YARA, VirusTotal plan, report |
 | Core | Quick egress triage | what left + REA cross-check |
 | Core | Find the code | what left, unpack, match, report |
-| Core | Web trace (browser case) | `trace_web.sh` on a [browser case folder](web-capture.md): give its `upstream.pcap` as the capture; merges `keys.log`, pulls the site's scripts out, traces the page's requests |
+| Web | Web trace (browser case) | `trace_web.sh` on a [browser case folder](web-capture.md): give its `upstream.pcap` as the capture; merges `keys.log`, pulls the site's scripts out, traces the page's requests |
+| Web | Web trace + browser traffic | the same, also tracing the browser's own background requests (`--include-browser`) |
+| Web | What the page sent (quick) | the page's requests only (`--initiator page`) and the site's code saved from the capture, without the full trace |
 | Reverse engineering | Before you capture | unpack, YARA `tls_libraries` + `packers`, capture command |
 | Reverse engineering | Package deep dive | unpack, every YARA rule set, VirusTotal plan |
 | Reverse engineering | Secrets and pinning sweep | unpack, YARA `embedded_secrets` + `cert_pinning` |
@@ -40,7 +52,7 @@ Stdlib Python only: nothing to install.
 | Threat intel | VirusTotal lookup | live lookups; needs `VT_API_KEY` in the server's environment |
 | Setup | Host check | `doctor.sh` |
 | Setup | Capture command | the exact `sudo` ecapture command for a terminal |
-| Setup | Browser capture commands | the `capture_web.sh` command and the `capture-web.ps1` line for WSL2, SSH/cloud or a container |
+| Web | Browser capture commands | the `capture_web.sh` command and the `capture-web.ps1` line for WSL2, SSH/cloud or a container |
 
 ### Your own playbooks
 

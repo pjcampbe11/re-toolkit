@@ -125,6 +125,62 @@ function restoreInputs() {
   } catch { /* nothing saved */ }
 }
 
+// ---- browser cases (capture_web.sh + capture-web.ps1 folders) -------------------------
+const CASE_RE = /(^|\/)(upstream|wire)\.pcap$/;
+
+// Show the hint and light up the Web playbooks when the capture is a browser case.
+function markCase() {
+  const isCase = CASE_RE.test($('#capture').value.trim());
+  $('#casehint').hidden = !isCase;
+  for (const b of document.querySelectorAll('.pb')) {
+    b.classList.toggle('suggest', isCase && /^web-(trace|quick)/.test(b.dataset.id));
+  }
+}
+
+async function loadCases() {
+  const box = $('#cases');
+  let cases;
+  try { cases = await api('/api/cases'); } catch (e) { return toast(e.message); }
+  box.replaceChildren();
+  if (!cases.length) {
+    const p = document.createElement('p');
+    p.className = 'note';
+    p.textContent = 'No case folders under the allowed roots yet. Start one with bash scripts/capture_web.sh --case <root>/web1 (or use "Browser capture commands").';
+    box.append(p);
+    return;
+  }
+  for (const c of cases) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `case ${c.keylog && c.secrets ? '' : 'nokeys'}`;
+    const keys = c.keylog ? `${c.secrets} TLS secrets` : 'no keys.log yet';
+    const who = c.program ? `${c.program}${c.browser === false ? ' (program)' : ''}` : '';
+    const when = new Date(c.modified * 1000).toLocaleString();
+    // Text only: paths and URLs come from the case files.
+    const strong = document.createElement('strong');
+    strong.textContent = c.path;
+    const meta = document.createElement('span');
+    meta.textContent = [human(c.bytes), keys, c.tunnels ? `${c.tunnels} connections` : '', who,
+      c.traced ? 'traced' : '', when].filter(Boolean).join(' · ');
+    b.append(strong, meta);
+    if (c.urls && c.urls.length) {
+      const u = document.createElement('span');
+      u.textContent = c.urls.join('  ');
+      b.append(u);
+    }
+    b.title = c.keylog ? 'Load this case as the capture' : 'keys.log is missing: copy it in (capture-web.ps1 -SendTo) before tracing';
+    b.addEventListener('click', () => {
+      $('#capture').value = c.capture;
+      $('#keylog').value = '';
+      saveInputs();
+      markCase();
+      toast(c.keylog ? 'Case loaded: run Web trace or What the page sent' : 'Case loaded, but keys.log is missing',
+        c.keylog ? 'info' : 'error');
+    });
+    box.append(b);
+  }
+}
+
 // ---- file browser ----------------------------------------------------------------------
 let browseTarget = null;
 
@@ -164,6 +220,7 @@ function choose(entry, cls) {
     $(`#${browseTarget}`).value = entry.path;
   }
   saveInputs();
+  markCase();
   $('#browser').close();
 }
 
@@ -257,18 +314,27 @@ async function poll() {
 const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 // Which run files get a tab, in this order, and how they're shown.
+// Web trace runs keep trace.sh's files under trace/; they get the same tabs.
 const VIEWS = [
   ['report.md', 'Report', 'md'],
+  ['trace/report.md', 'Report', 'md'],
   ['graph-report.md', 'Code graph', 'md'],
   ['llm_review.md', 'Model review', 'md'],
   ['llm_prompts.jsonl', 'Prompts', 'text'],
   ['requests.jsonl', 'Requests', 'requests'],
+  ['trace/requests.jsonl', 'Requests', 'requests'],
   ['matches.md', 'Code matches', 'md'],
+  ['trace/matches.md', 'Code matches', 'md'],
+  ['assets-index.json', 'Site code', 'json'],
+  ['browser-traffic.txt', "Browser's own", 'text'],
   ['yara.txt', 'YARA', 'yara'],
+  ['trace/yara.txt', 'YARA', 'yara'],
   ['hunt.yar', 'Hunt rule', 'text'],
+  ['trace/hunt.yar', 'Hunt rule', 'text'],
   ['vt.json', 'VirusTotal', 'json'],
   ['vt_plan.json', 'VirusTotal plan', 'json'],
   ['unpacked/unpack-manifest.json', 'Unpacked', 'json'],
+  ['trace/vt_plan.json', 'VirusTotal plan', 'json'],
   ['rea_pcap.json', 'REA', 'json'],
   ['rea_har.json', 'REA', 'json'],
 ];
@@ -380,12 +446,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   restoreInputs();
   for (const el of ['#capture', '#apps', '#keylog', '#hashes', '#pid']) $(el).addEventListener('change', saveInputs);
+  $('#capture').addEventListener('input', markCase);
+  $('#capture').addEventListener('change', markCase);
+  $('#cases-refresh').addEventListener('click', loadCases);
   for (const b of document.querySelectorAll('[data-browse]')) {
     b.addEventListener('click', () => { browseTarget = b.dataset.browse; browse(); });
   }
   try {
     await loadStatus();
     await loadPlaybooks();
+    markCase();
+    await loadCases();
     await refreshRuns();
   } catch (e) {
     toast(e.message);

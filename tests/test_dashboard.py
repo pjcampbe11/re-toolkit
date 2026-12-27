@@ -156,6 +156,8 @@ PLAYBOOK_INPUTS = {
     # /usr/bin/true is a real x86-64 ELF capa can analyze in seconds.
     "binary-triage": {"apps": ["/usr/bin/true"]},
     "web-trace": {"capture": str(FIX / "web-case" / "upstream.pcap")},
+    "web-trace-all": {"capture": str(FIX / "web-case" / "upstream.pcap")},
+    "web-quick": {"capture": str(FIX / "web-case" / "upstream.pcap")},
 }
 DEFAULT_INPUTS = {"capture": str(FIX / "demo_tls_dsb.pcapng"),
                   "apps": [str(FIX / "demo-app"), str(FIX / "archives" / "sample.apk")], "pid": "4242"}
@@ -175,6 +177,8 @@ EXPECTED_FILES = {
     "web-capture-cmd": set(),
     "web-trace": {"capture.pcapng", "assets-index.json", "browser-traffic.txt", "trace/report.md",
                   "trace/matches.json"},
+    "web-trace-all": {"capture.pcapng", "trace/report.md", "trace/requests.jsonl"},
+    "web-quick": {"requests.jsonl", "assets-index.json"},
     "model-review-preview": {"llm_prompts.jsonl"},
     "attack-map": {"mitre.md", "mitre.json", "attack-enterprise.json", "report.md"},
     "maltego-export": {"maltego.csv"},
@@ -206,6 +210,16 @@ def test_playbook_runs_clean(server, playbook):
         assert "--pid 4242" in data["text"] and "never captures" in data["text"]
     if playbook == "web-capture-cmd":
         assert "tunnel_proxy.py" in data["text"] and "-SshTunnel" in data["text"]
+    if playbook == "web-quick":
+        # keys.log next to upstream.pcap was picked up without a key log input, and the
+        # browser's own request (/update/check) was left out.
+        _, reqs = call(server, f"/api/runs/{run['id']}/file?name=requests.jsonl")
+        text = reqs if isinstance(reqs, str) else json.dumps(reqs)
+        assert "/api/v1/pageview" in text and "/update/check" not in text
+    if playbook == "web-trace-all":
+        _, reqs = call(server, f"/api/runs/{run['id']}/file?name=trace/requests.jsonl")
+        text = reqs if isinstance(reqs, str) else json.dumps(reqs)
+        assert "/update/check" in text
     if playbook == "web-trace":
         _, matches = call(server, f"/api/runs/{run['id']}/file?name=trace/matches.json")
         assert "static/app.js" in json.dumps(matches)
@@ -216,6 +230,21 @@ def test_playbook_runs_clean(server, playbook):
         _, report = call(server, f"/api/runs/{run['id']}/file?name=graph-report.md")
         assert "sendTelemetry()" in report
         assert not (FIX / "demo-app" / "graphify-out").exists()   # user's tree untouched
+
+
+def test_browser_cases_are_listed(server):
+    """/api/cases finds capture_web.sh case folders under the roots, with their state."""
+    _, cases = call(server, "/api/cases")
+    fixture = [c for c in cases if c["path"].endswith("tests/fixtures/web-case")]
+    assert fixture, cases
+    c = fixture[0]
+    assert c["capture"].endswith("upstream.pcap") and c["keylog"] and c["secrets"] > 0
+    assert c["browser"] is True and c["urls"] and c["bytes"] > 1000
+
+
+def test_status_lists_the_web_capture_tools(server):
+    _, status = call(server, "/api/status")
+    assert {"editcap", "tcpdump"} <= set(status["tools"])
 
 
 def test_cancel(server):

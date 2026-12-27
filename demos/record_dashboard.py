@@ -9,6 +9,10 @@ and finishes, then clicks through the result tabs. Real run, real output.
 Needs: playwright (pip install playwright), Google Chrome or Chromium, Pillow,
 gifsicle. Run bash demos/prepare.sh first.
 Usage: python3 demos/record_dashboard.py [docs/demos/dashboard.gif]
+       python3 demos/record_dashboard.py --web [docs/demos/dashboard-web.gif]
+         the browser-case flow: Browser cases list -> load a case -> Web trace -> tabs.
+         Uses the committed tests/fixtures/web-case (local test traffic), copied to
+         /tmp/re-toolkit-demo-web/cases/shop-visit.
 """
 import io
 import shutil
@@ -22,8 +26,10 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 REPO = Path(__file__).resolve().parent.parent
-DEMO = Path("/tmp/re-toolkit-demo")
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else REPO / "docs" / "demos" / "dashboard.gif")
+WEB = "--web" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--web"]
+DEMO = Path("/tmp/re-toolkit-demo-web" if WEB else "/tmp/re-toolkit-demo")
+OUT = Path(ARGS[0] if ARGS else REPO / "docs" / "demos" / ("dashboard-web.gif" if WEB else "dashboard.gif"))
 TOKEN = "demo-token"
 W, H = 1360, 860
 
@@ -36,8 +42,63 @@ def free_port():
     return port
 
 
+def record_full(page, shot):
+    """Capture + app -> Full trace -> result tabs."""
+    shot(page, 1500)
+    page.fill("#capture", str(DEMO / "cases" / "capture.pcapng"))
+    shot(page, 600)
+    page.fill("#apps", "\n".join([str(DEMO / "cases" / "demo-app"), str(DEMO / "cases" / "linux")]))
+    shot(page, 900)
+    page.hover(".pb[data-id='full-trace']")
+    shot(page, 700)
+    page.click(".pb[data-id='full-trace']")
+    end = time.time() + 120
+    while time.time() < end:
+        shot(page, 450)
+        if page.locator(".status.done, .status.failed").count():
+            break
+        time.sleep(0.25)
+    page.wait_for_selector(".tab", timeout=10000)
+    time.sleep(0.8)
+    shot(page, 3000)                       # the report
+    for label, hold in (("Requests", 2500), ("YARA", 2500), ("Hunt rule", 2000), ("Report", 2500)):
+        page.locator(".tab", has_text=label).first.click()
+        time.sleep(0.5)
+        shot(page, hold)
+
+
+def record_web(page, shot):
+    """Browser cases list -> load the case -> Web trace -> its tabs."""
+    page.wait_for_selector(".case")
+    shot(page, 2200)
+    page.hover(".case")
+    shot(page, 900)
+    page.click(".case")
+    time.sleep(0.4)
+    shot(page, 2200)                     # hint shown, Web playbooks highlighted
+    page.hover(".pb[data-id='web-trace']")
+    shot(page, 800)
+    page.click(".pb[data-id='web-trace']")
+    end = time.time() + 120
+    while time.time() < end:
+        shot(page, 450)
+        if page.locator(".status.done, .status.failed").count():
+            break
+        time.sleep(0.25)
+    page.wait_for_selector(".tab", timeout=10000)
+    time.sleep(1.0)
+    shot(page, 3000)
+    for label, hold in (("Code matches", 3000), ("Site code", 2500), ("Browser's own", 2500), ("Report", 2500)):
+        page.locator(".tab", has_text=label).first.click()
+        time.sleep(0.5)
+        shot(page, hold)
+
+
 def main():
     port = free_port()
+    if WEB:
+        shutil.rmtree(DEMO, ignore_errors=True)
+        shutil.copytree(REPO / "tests" / "fixtures" / "web-case", DEMO / "cases" / "shop-visit")
     runs = DEMO / "dash-runs"
     shutil.rmtree(runs, ignore_errors=True)
     server = subprocess.Popen([sys.executable, str(REPO / "dashboard" / "server.py"), "--port", str(port),
@@ -61,27 +122,7 @@ def main():
             page.goto(f"http://127.0.0.1:{port}/?token={TOKEN}")
             page.wait_for_selector(".pb")
             page.evaluate("localStorage.clear()")
-            shot(page, 1500)
-            page.fill("#capture", str(DEMO / "cases" / "capture.pcapng"))
-            shot(page, 600)
-            page.fill("#apps", "\n".join([str(DEMO / "cases" / "demo-app"), str(DEMO / "cases" / "linux")]))
-            shot(page, 900)
-            page.hover(".pb[data-id='full-trace']")
-            shot(page, 700)
-            page.click(".pb[data-id='full-trace']")
-            end = time.time() + 120
-            while time.time() < end:
-                shot(page, 450)
-                if page.locator(".status.done, .status.failed").count():
-                    break
-                time.sleep(0.25)
-            page.wait_for_selector(".tab", timeout=10000)
-            time.sleep(0.8)
-            shot(page, 3000)                       # the report
-            for label, hold in (("Requests", 2500), ("YARA", 2500), ("Hunt rule", 2000), ("Report", 2500)):
-                page.locator(".tab", has_text=label).first.click()
-                time.sleep(0.5)
-                shot(page, hold)
+            (record_web if WEB else record_full)(page, shot)
             browser.close()
     finally:
         server.terminate()

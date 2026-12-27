@@ -49,6 +49,7 @@ It builds on three well-known tools — [ecapture](https://github.com/gojue/ecap
   - [MITRE ATT&CK / ATLAS, Maltego, Sysmon](#mitre-attck--atlas-maltego-sysmon)
   - [Model review and Codex](#model-review-and-codex)
 - [Dashboard](#dashboard)
+  - [Open the dashboard from another machine (SSH, cloud, WSL2)](#open-the-dashboard-from-another-machine-ssh-cloud-wsl2)
 - [Platforms](#platforms)
 - [Testing and what was verified](#testing-and-what-was-verified)
 - [Safety and privacy](#safety-and-privacy)
@@ -98,6 +99,7 @@ A request leaving an app is the visible end of a thread that runs all the way ba
 | Question | Answered by | Output |
 | --- | --- | --- |
 | What left the app? | ecapture + `requests_from_pcap.py` (tshark), cross-checked by REA | every HTTP/1.x and HTTP/2 request, field **names** only, flagged if it carries data |
+| What does a website send, from a Windows browser? | `capture_web.sh` (recording proxy) + `capture-web.ps1` + `trace_web.sh` | the page's requests (apart from the browser's own), the site's scripts, and the script line behind each request |
 | Where did it go? | the same, plus VirusTotal | host, IP, TLS SNI; reputation and categories |
 | Which code built it? | `unpack.py` + `match_source.py` | ranked `file:line` / `file@0xOFFSET` candidates per request |
 | Who actually sent it, live? | `tls_stacks.sh` (gdb/bpftrace), Frida, or the Windows debuggers | the call stack at each TLS write, caller as `library@0xOFFSET` + function start |
@@ -108,7 +110,7 @@ A request leaving an app is the visible end of a thread that runs all the way ba
 | How do I fuzz the parser? | `fuzz_harness.py` | a buildable AFL++/libFuzzer harness + seed corpus |
 | How does this map to ATT&CK/ATLAS? | `mitre_map.py` | techniques with evidence + an ATT&CK Navigator layer |
 
-Inputs: ecapture pcapng, any pcap + TLS keylog, HAR; source trees, APK/AAB/XAPK, IPA, JAR/AAR/WAR, Electron asar, deb, rpm, AppImage/snap/squashfs, 7z/rar/msi/dmg/iso, tarballs, ELF, PE, Mach-O (incl. universal), DEX, .class, .NET, minified JS with source maps. Full list: [docs/file-formats.md](docs/file-formats.md).
+Inputs: ecapture pcapng, any pcap + TLS keylog, HAR, browser case folders (`upstream.pcap` + `keys.log`); source trees, APK/AAB/XAPK, IPA, JAR/AAR/WAR, Electron asar, deb, rpm, AppImage/snap/squashfs, 7z/rar/msi/dmg/iso, tarballs, ELF, PE, Mach-O (incl. universal), DEX, .class, .NET, minified JS with source maps. Full list: [docs/file-formats.md](docs/file-formats.md).
 
 ## How it works
 
@@ -361,13 +363,18 @@ Pick a capture and an app, press a playbook, watch it run, read the results in t
 
 ![dashboard](docs/demos/dashboard.gif)
 
+**Browser cases are built in.** The *Browser cases* panel lists every `capture_web.sh` case folder under the dashboard's roots: its size, how many TLS secrets its `keys.log` holds, how many connections the proxy made, which browser or program, and the URLs opened. Click one to load it; the case's `keys.log` is used automatically, and the Web playbooks light up. *Web trace* runs `trace_web.sh` and shows its report, code matches, the site's code and the browser's own traffic as tabs. Every other playbook (Quick triage, Full trace...) also reads a browser case as it is.
+
+![dashboard: browser case to web trace](docs/demos/dashboard-web.gif)
+
 | Group | Playbooks |
 | --- | --- |
-| Core | Full trace · Web trace (browser case) · Quick triage · Find the code · Full trace + capa |
+| Core | Full trace · Quick triage · Find the code · Full trace + capa |
+| Web | Web trace (browser case) · Web trace + browser traffic · What the page sent (quick) · Browser capture commands |
 | Reverse engineering | Package deep dive · Secrets and pinning · SDK inventory · Code graph · Binary triage · Windows symbols |
 | Intel | ATT&CK + ATLAS map · Maltego export · VirusTotal plan / live |
 | AI assist | Model review · Preview prompts |
-| Setup | Host check · Capture command · Browser capture commands |
+| Setup | Host check · Capture command |
 
 Local-only, token-protected, no shell. Add your own combinations in `dashboard/playbooks.json`: [docs/dashboard.md](docs/dashboard.md).
 
@@ -411,7 +418,7 @@ Capture needs Linux (eBPF); the analysis half runs anywhere, and Frida reaches W
 ## Testing and what was verified
 
 ```bash
-python3 -m pytest tests -q        # 225+ tests
+python3 -m pytest tests -q        # 230+ tests
 ```
 
 ![the test suite](docs/demos/13-tests.gif)
@@ -431,7 +438,8 @@ Not re-tested per release: IDA/Hopper engines (commands follow REA's docs), live
 
 ## Safety and privacy
 
-- Captures and trace folders are created private (mode 700/600) and gitignored.
+- Captures, browser case folders and trace folders are created private (mode 700/600; owner-only ACL on Windows) and gitignored. A browser's `keys.log` decrypts everything in its capture, so it's treated like a password file.
+- The browser-capture proxy is pass-through: no CA, nothing decrypted or re-signed in the middle. It binds 127.0.0.1 unless you pass `--allow-remote`, and the browser runs in a fresh private profile each time (your cookies and logins aren't used).
 - No captured value appears in any output unless you pass `--preview`.
 - Nothing from the app is executed. Archives can't write outside the output folder; AppImages are read, never run.
 - VirusTotal is lookup-only; internal names and private IPs never leave the machine.
@@ -442,7 +450,8 @@ Not re-tested per release: IDA/Hopper engines (commands follow REA's docs), live
 ## Limits
 
 - Capture covers the TLS libraries ecapture has modules for. rustls, mbedTLS and wolfSSL have none (`tls_libraries.yar` tells you); use the library's keylog support, Frida, or the debugger hooks instead.
-- HTTP/3/QUIC and non-HTTP protocols inside TLS aren't parsed by `requests_from_pcap.py` (tshark and REA can still read the packets).
+- HTTP/3/QUIC and non-HTTP protocols inside TLS aren't parsed by `requests_from_pcap.py` (tshark and REA can still read the packets). Browser capture turns QUIC off so pages fall back to HTTP/2.
+- Browser capture needs a program that writes a TLS key log and honours a proxy (Chromium/Edge, Firefox, Node.js, Python, OpenSSL-based tools). Windows' own TLS (Schannel: .NET, WinHTTP, `curl.exe`) writes none: use the Frida or debugger hooks in [docs/windows.md](docs/windows.md).
 - A string match is a lead, not proof; confirm with the call stack or the decompiler.
 - Patch diffing and fuzzing are only as good as the two builds / the harness you give them, and are for authorised research.
 
@@ -459,7 +468,10 @@ Not re-tested per release: IDA/Hopper engines (commands follow REA's docs), live
 - MITRE ATT&CK — <https://attack.mitre.org> · MITRE ATLAS — <https://atlas.mitre.org> · ATT&CK Navigator — <https://github.com/mitre-attack/attack-navigator>
 - Microsoft symbol server & PDB format — <https://learn.microsoft.com/windows/win32/debug/symbol-servers-and-symbol-stores>, <https://llvm.org/docs/PDB/>
 - Sysinternals Sysmon — <https://learn.microsoft.com/sysinternals/downloads/sysmon> · Maltego table import — <https://docs.maltego.com>
-- Wireshark TLS decryption / pcapng Decryption Secrets Blocks — <https://wiki.wireshark.org/TLS>
+- Wireshark TLS decryption, SSLKEYLOGFILE and pcapng Decryption Secrets Blocks — <https://wiki.wireshark.org/TLS> · editcap `--inject-secrets` — <https://www.wireshark.org/docs/man-pages/editcap.html>
+- Fetch Metadata request headers (`Sec-Fetch-Site`), used to tell a page's requests from the browser's own — <https://www.w3.org/TR/fetch-metadata/>
+- HTTP CONNECT (RFC 9110 §9.3.6) — <https://www.rfc-editor.org/rfc/rfc9110#name-connect> · SOCKS5 (RFC 1928) — <https://www.rfc-editor.org/rfc/rfc1928>
+- Node.js `--tls-keylog` and `NODE_USE_ENV_PROXY` — <https://nodejs.org/api/cli.html>
 - VirusTotal API v3 — <https://docs.virustotal.com/docs/api-overview>
 - Ollama API — <https://docs.ollama.com/api/chat> · Anthropic Messages API — <https://platform.claude.com/docs/en/api/messages>
 

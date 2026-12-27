@@ -154,3 +154,5 @@ python3 scripts/mitre_map.py trace --mobile             # ATT&CK + ATLAS, writes
 python3 dashboard/server.py --root ~/cases              # open the printed http://127.0.0.1:8765/?token=...
 ```
 Playbook buttons bundle these steps (full trace, find-the-code, binary triage, ATT&CK map, Windows symbols, ...).
+Browser cases under `--root` are listed in the *Browser cases* panel: click one, then *Web trace* or *What the page sent*;
+a case's `keys.log` is used by every playbook. `GET /api/cases` returns the same list.

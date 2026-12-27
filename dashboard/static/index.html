@@ -22,7 +22,7 @@
   <main>
     <section class="panel inputs">
       <h2>Inputs</h2>
-      <label for="capture">Capture <span class="hint">pcapng (ecapture), pcap, or HAR</span></label>
+      <label for="capture">Capture <span class="hint">pcapng (ecapture), pcap, HAR, or a browser case's upstream.pcap</span></label>
       <div class="row">
         <input id="capture" type="text" placeholder="/path/to/capture.pcapng" autocomplete="off">
         <button class="ghost" data-browse="capture" type="button">Browse</button>
@@ -36,7 +36,7 @@
 
       <details>
         <summary>More inputs</summary>
-        <label for="keylog">TLS keylog <span class="hint">only if keys aren't embedded</span></label>
+        <label for="keylog">TLS keylog <span class="hint">only if keys aren't embedded; a browser case's keys.log is found by itself</span></label>
         <div class="row">
           <input id="keylog" type="text" placeholder="/path/to/keys.log" autocomplete="off">
           <button class="ghost" data-browse="keylog" type="button">Browse</button>
@@ -46,6 +46,15 @@
         <label for="pid">PID <span class="hint">for the capture command</span></label>
         <input id="pid" type="text" inputmode="numeric" placeholder="4242" autocomplete="off">
       </details>
+
+      <p id="casehint" class="note casehint" hidden>Browser case: its keys.log is used automatically. Try <strong>Web trace</strong> or <strong>What the page sent</strong>.</p>
+
+      <div class="cases-head">
+        <h3>Browser cases</h3>
+        <button id="cases-refresh" class="ghost" type="button" title="Look for capture_web.sh case folders in the allowed roots">Find</button>
+      </div>
+      <p class="hint">Folders from <code>capture_web.sh</code> + <code>capture-web.ps1</code> (any setup: WSL2, SSH, container). Pick one to load it.</p>
+      <div id="cases" class="cases"></div>
 
       <p id="vtnote" class="note"></p>
     </section>

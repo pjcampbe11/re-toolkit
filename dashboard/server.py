@@ -115,19 +115,98 @@ def need(run: Run, key: str, label: str):
     return value
 
 
+CASE_PCAPS = ("upstream.pcap", "wire.pcap")
+
+
+def case_keylog(capture: str | None) -> str | None:
+    """A browser case's raw capture (upstream.pcap/wire.pcap from capture_web.sh) comes
+    with its keys in keys.log next to it: use that when no key log was given, so every
+    playbook (Quick triage, Full trace...) can read a browser case as it is."""
+    if not capture or Path(capture).name not in CASE_PCAPS:
+        return None
+    k = Path(capture).parent / "keys.log"
+    return str(k) if k.is_file() else None
+
+
+def find_cases(roots: list[Path], max_depth: int = 4, limit: int = 200) -> list[dict]:
+    """Browser case folders (capture_web.sh / capture-web.ps1) under the allowed roots.
+
+    A case is a folder holding upstream.pcap or wire.pcap. The walk is bounded (depth,
+    folder count, result count) and skips hidden folders and run outputs, so a large
+    root can't stall the dashboard. Only names, sizes and counts are returned.
+    """
+    cases, seen, visited = [], set(), 0
+    skip = {"node_modules", "unpacked", "assets", "trace", "__pycache__", "runs"}
+    for root in roots:
+        stack = [(root, 0)]
+        while stack and len(cases) < limit and visited < 20000:
+            d, depth = stack.pop()
+            visited += 1
+            try:
+                children = list(d.iterdir())
+            except OSError:
+                continue
+            names = {c.name for c in children}
+            pcap = next((n for n in CASE_PCAPS if n in names), None)
+            if pcap and d not in seen:
+                seen.add(d)
+                cases.append(describe_case(d, pcap))
+            if depth < max_depth:
+                for c in children:
+                    if c.is_dir() and not c.name.startswith(".") and c.name not in skip and not c.is_symlink():
+                        stack.append((c, depth + 1))
+    return sorted(cases, key=lambda c: c["modified"], reverse=True)
+
+
+def describe_case(d: Path, pcap: str) -> dict:
+    keys = d / "keys.log"
+    secrets = 0
+    if keys.is_file():
+        with open(keys, "rb") as fh:
+            secrets = sum(1 for line in fh if line[:1].isalpha() and b"_SECRET" in line or line.startswith(b"CLIENT_RANDOM"))
+    info = {}
+    for meta in ("case.json", "manifest.json"):
+        try:
+            info.update(json.loads((d / meta).read_text(encoding="utf-8-sig")))
+        except (OSError, ValueError):
+            pass
+    tunnels = 0
+    try:
+        with open(d / "tunnels.jsonl", "rb") as fh:
+            tunnels = sum(1 for _ in fh)
+    except OSError:
+        pass
+    p = d / pcap
+    return {
+        "path": str(d), "capture": str(p), "bytes": p.stat().st_size, "modified": p.stat().st_mtime,
+        "keylog": keys.is_file(), "secrets": secrets, "tunnels": tunnels,
+        "program": info.get("program"), "browser": info.get("browser"),
+        "urls": [str(u)[:200] for u in (info.get("urls") or [])][:5], "mode": info.get("mode"),
+        "traced": (d / "trace" / "report.md").is_file(),
+    }
+
+
 def commands_for(step: dict, run: Run) -> list[tuple[list[str], str | None]]:
     """Return [(argv, stdout_file_or_None)] for one step. None means: into the log."""
     t, out = step["type"], run.out
     capture = run.inputs.get("capture")
-    keylog = ["--keylog", run.inputs["keylog"]] if run.inputs.get("keylog") else []
+    keylog_path = run.inputs.get("keylog") or case_keylog(capture)
+    keylog = ["--keylog", keylog_path] if keylog_path else []
 
     if t == "doctor":
         return [(["bash", str(SCRIPTS / "doctor.sh")], None)]
 
     if t == "requests":
         need(run, "capture", "a capture file (pcap, pcapng or HAR)")
-        return [([PY, str(SCRIPTS / "requests_from_pcap.py"), capture, *keylog], str(out / "requests.jsonl")),
-                ([PY, str(SCRIPTS / "requests_from_pcap.py"), capture, *keylog, "--summary"], None)]
+        # "initiator": "page" keeps only what a web page sent (browser cases).
+        who = ["--initiator", step["initiator"]] if step.get("initiator") in ("page", "other") else []
+        return [([PY, str(SCRIPTS / "requests_from_pcap.py"), capture, *keylog, *who], str(out / "requests.jsonl")),
+                ([PY, str(SCRIPTS / "requests_from_pcap.py"), capture, *keylog, *who, "--summary"], None)]
+
+    if t == "web_assets":
+        # The JavaScript/HTML a site served, pulled out of the decrypted capture.
+        need(run, "capture", "a capture file")
+        return [([PY, str(SCRIPTS / "web_assets.py"), capture, *keylog, "--out", str(out / "assets")], None)]
 
     if t == "unpack":
         apps = need(run, "apps", "at least one app path")
@@ -319,7 +398,7 @@ def commands_for(step: dict, run: Run) -> list[tuple[list[str], str | None]]:
 
 STEP_TYPES = {"doctor", "requests", "unpack", "match", "hunt", "yara", "vt", "rea",
               "graphify", "report", "trace", "capture_cmd", "llm", "mitre", "maltego", "capa", "symbols",
-              "web_trace", "web_capture_cmd"}
+              "web_trace", "web_capture_cmd", "web_assets"}
 
 WEB_CAPTURE_HELP = """Browse on Windows, capture here. In a terminal on this box:
   bash scripts/capture_web.sh --case cases/web1
@@ -628,7 +707,8 @@ def make_handler(app: App):
             if path == "/api/status":
                 return self._json(200, {
                     "tools": {t: bool(shutil.which(t)) for t in
-                              ("tshark", "rea", "graphify", "yara", "codex", "ecapture", "7z", "unsquashfs", "rpm2cpio")},
+                              ("tshark", "editcap", "rea", "graphify", "yara", "codex", "ecapture", "tcpdump", "7z",
+                               "unsquashfs", "rpm2cpio")},
                     "vt_key": bool(os.environ.get("VT_API_KEY")),
                     "llm": llm_status(),
                     "roots": [str(r) for r in app.roots],
@@ -641,6 +721,8 @@ def make_handler(app: App):
                 return self._json(200, [r.to_json() for r in runs])
             if path == "/api/browse":
                 return self._browse(query)
+            if path == "/api/cases":
+                return self._json(200, find_cases(app.roots))
             if path.startswith("/api/runs/"):
                 return self._run_get(path, query)
             return self._error(HTTPStatus.NOT_FOUND, "not found")
@@ -700,6 +782,13 @@ def make_handler(app: App):
                     if not p.is_file():
                         continue
                     if rel.parts[0] == "unpacked" and rel.as_posix() != "unpacked/unpack-manifest.json":
+                        continue
+                    # Web trace runs: trace.sh's output sits in trace/ (its own unpacked/
+                    # copy hidden the same way), and the site's code in assets/ is listed
+                    # by assets-index.json instead of file by file.
+                    if rel.parts[:2] == ("trace", "unpacked") and rel.as_posix() != "trace/unpacked/unpack-manifest.json":
+                        continue
+                    if rel.parts[0] == "assets" and len(rel.parts) > 1:
                         continue
                     if rel.parts[0].startswith("graph-") and len(rel.parts) > 1:
                         continue

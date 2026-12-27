@@ -20,7 +20,7 @@
     {
       "id": "web-trace",
       "name": "Web trace (browser case)",
-      "group": "Core",
+      "group": "Web",
       "needs": [
         "capture"
       ],
@@ -29,6 +29,42 @@
         {
           "type": "web_trace",
           "label": "trace_web.sh"
+        }
+      ]
+    },
+    {
+      "id": "web-trace-all",
+      "name": "Web trace + browser traffic",
+      "group": "Web",
+      "needs": [
+        "capture"
+      ],
+      "description": "Web trace, also tracing the browser's own background requests (updates, safe browsing, sign-in). Use it when what the browser itself sends is the question.",
+      "steps": [
+        {
+          "type": "web_trace",
+          "label": "trace_web.sh --include-browser",
+          "include_browser": true
+        }
+      ]
+    },
+    {
+      "id": "web-quick",
+      "name": "What the page sent (quick)",
+      "group": "Web",
+      "needs": [
+        "capture"
+      ],
+      "description": "Seconds, not minutes: the requests the web page sent (browser housekeeping left out) and the site's code saved from the capture, without the full trace. A browser case's keys.log is picked up by itself.",
+      "steps": [
+        {
+          "type": "requests",
+          "label": "requests (page only)",
+          "initiator": "page"
+        },
+        {
+          "type": "web_assets",
+          "label": "site code from the capture"
         }
       ]
     },
@@ -363,7 +399,7 @@
     {
       "id": "web-capture-cmd",
       "name": "Browser capture commands",
-      "group": "Setup",
+      "group": "Web",
       "needs": [],
       "description": "Prints the commands to capture a browser on Windows from this box: the recording proxy here, and the capture-web.ps1 line for WSL2, SSH/cloud or a container. The dashboard doesn't start the proxy itself.",
       "steps": [

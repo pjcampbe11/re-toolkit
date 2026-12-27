@@ -126,3 +126,15 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 }
 .toast.show { opacity: 1; }
 .toast.info { background: #12301a; border-color: #23432b; color: #d6f5dc; }
+
+/* browser cases (capture_web.sh folders) */
+.cases-head { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+.cases-head h3 { margin: 0; font-size: 12px; color: var(--muted); font-weight: 600; }
+.cases { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; max-height: 260px; overflow-y: auto; }
+.case { display: block; width: 100%; text-align: left; padding: 7px 9px; border-left: 3px solid var(--good); }
+.case.nokeys { border-left-color: var(--bad); }
+.case strong { display: block; font: 12px var(--mono); overflow-wrap: anywhere; }
+.case span { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.casehint { color: var(--accent); }
+.pb.suggest { border-left-color: var(--good); box-shadow: 0 0 0 1px var(--good) inset; }
+code { font: 11.5px var(--mono); }

@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.1
+
+The dashboard does everything browser capture does.
+
+- **Browser cases panel**: lists every `capture_web.sh` case folder under the dashboard's roots (size, TLS secrets in `keys.log`, proxy connections, browser or program, URLs, traced or not). Click one to load it; the Web playbooks light up. New `GET /api/cases`.
+- A browser case's `keys.log` is picked up automatically by every playbook that reads a capture (Quick triage, Full trace, hunt rule...), not only Web trace.
+- New **Web** playbook group: Web trace, **Web trace + browser traffic** (`--include-browser`), **What the page sent (quick)** (page-only requests plus the site's code, no full trace), Browser capture commands.
+- Web trace results get their tabs: Report, Requests, Code matches, YARA, Hunt rule from `trace/`, plus **Site code** (`assets-index.json`) and **Browser's own** (`browser-traffic.txt`). Before, a Web trace run showed only its log.
+- Status bar shows `editcap` and `tcpdump`. Capture and key log hints mention browser cases.
+- New GIF of the browser-case flow (`docs/demos/dashboard-web.gif`, `demos/record_dashboard.py --web`); the main dashboard GIF re-recorded.
+- README: dashboard section, table of contents (now lists every subsection), At a glance, Safety, Limits and Sources cover browser capture.
+- Tests: `/api/cases`, the new playbooks (including that `keys.log` is found by itself and the browser's request is left out), the Browser cases flow in a real browser.
+
 ## v0.2.0
 
 Websites and Windows programs, captured however you're connected to the Linux box.
