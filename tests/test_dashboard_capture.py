@@ -174,7 +174,10 @@ def test_launcher_from_the_page(tmp_path):
             page.fill("#ln-url", f"http://127.0.0.1:{lport}")
             page.fill("#ln-token", "wrong")
             page.click("#ln-connect")
-            page.wait_for_selector(".toast.show")
+            # An earlier toast ("Recording proxy started") can still be up: wait for ours.
+            end = time.time() + 10
+            while time.time() < end and "wrong token" not in page.inner_text("#toast"):
+                time.sleep(0.1)
             assert "wrong token" in page.inner_text("#toast")
             page.fill("#ln-token", FakeLauncher.token)
             page.click("#ln-connect")
